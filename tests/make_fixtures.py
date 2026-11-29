@@ -342,5 +342,37 @@ def simple_pdf(content):
 hp = simple_pdf(pdf_lzw_encode(("BT /F1 12 Tf 10 50 Td (%s) Tj ET" % F("headerless_pdf")).encode()))
 w("48_headerless.pdf.txt", hp[hp.index(b"1 0 obj"):], F("headerless_pdf"))
 
+# --- Hamming-coded bits with flipped bits (scanner corrects them) ---
+def hamming_encode(data, r=3, layout="pos", extra=None):
+    n = (1 << r) - 1; k = n - r
+    bits = [int(b) for c in data for b in format(c, "08b")]
+    bits += [0] * (-len(bits) % k)
+    out = []
+    for i in range(0, len(bits), k):
+        d = iter(bits[i:i + k]); pos = [0] * (n + 1)
+        for p in range(1, n + 1):
+            if p & (p - 1):
+                pos[p] = next(d)
+        for j in range(r):
+            pp = 1 << j
+            pos[pp] = sum(pos[p] for p in range(1, n + 1) if p & pp and p != pp) % 2
+        body = pos[1:]
+        if layout == "data_first":
+            body = [pos[p] for p in range(1, n + 1) if p & (p - 1)] + [pos[1 << j] for j in range(r)]
+        if extra == "end":
+            body = body + [sum(body) % 2]
+        out.append(body)
+    return out
+blocks = hamming_encode(F("hamming74").encode())
+for i, b in enumerate(blocks):
+    if i % 3 == 1:
+        b[(i * 5) % 7] ^= 1
+w("49_hamming.txt", ("Transmission received over a noisy channel:\n" + " ".join("".join(map(str, b)) for b in blocks) + "\n").encode(), F("hamming74"))
+blocks = hamming_encode(F("hamming_secded").encode(), r=4, layout="data_first", extra="end")
+for i, b in enumerate(blocks):
+    if i % 2 == 0:
+        b[i % 16] ^= 1
+w("50_hamming_secded.txt", ("".join("".join(map(str, b)) for b in blocks) + "\n").encode(), F("hamming_secded"))
+
 open(os.path.join(os.path.dirname(OUT.rstrip("/")), "expected.txt"), "w").write("\n".join(expected) + "\n")
 print(len(expected), "flags hidden")

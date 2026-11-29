@@ -112,6 +112,9 @@ nav.tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: va
 #repairOut ol li { margin: 3px 0; }
 .repairActions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 @media (max-width: 820px) { .repairGrid { grid-template-columns: 1fr; } }
+.pasteBox { margin: 10px 0 0; }
+.pasteBox summary { cursor: pointer; color: var(--steel); font-size: 14px; }
+.pasteBox textarea { margin: 8px 0; }
 #deobfIn { min-height: 180px; tab-size: 4; }
 #deobfIn.over { border-color: var(--focus); outline: 2px dashed var(--focus); }
 #deobfOut .flag { margin: 12px 0; }
@@ -191,7 +194,12 @@ nav.tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: va
     <input type="file" id="fileIn" multiple hidden>
     <input type="file" id="dirIn" webkitdirectory hidden>
   </div>
-  <p class="examplesLine">New here? <button class="btn ghost" id="tryExamples">Try the built-in examples</button> <span class="hint">48 small challenges, one per technique, bundled with the app.</span></p>
+  <details class="pasteBox">
+    <summary>Or paste text to scan</summary>
+    <textarea id="pasteIn" rows="4" spellcheck="false" placeholder="A bit string, base64 blob, Morse, hex… anything you were given as text"></textarea>
+    <button class="btn" id="pasteScan" disabled>Scan text</button>
+  </details>
+  <p class="examplesLine">New here? <button class="btn ghost" id="tryExamples">Try the built-in examples</button> <span class="hint">50 small challenges, one per technique, bundled with the app.</span></p>
 
   <div id="status" role="status"></div>
   <div id="exampleBoard" hidden></div>
@@ -587,6 +595,13 @@ $('#repairBtn').onclick = async () => {
       <span class="size">${esc(j.kind)}, ${fmtSize(j.size)}</span>
     </div>`;
   $('#repairScan').onclick = () => { uploadFiles([{ file: repaired, path: j.name }]); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+};
+
+// ---- scan pasted text ----
+$('#pasteIn').addEventListener('input', () => { $('#pasteScan').disabled = !$('#pasteIn').value.trim(); });
+$('#pasteScan').onclick = () => {
+  const text = $('#pasteIn').value;
+  if (text.trim()) uploadFiles([{ file: new File([text], 'pasted.txt', { type: 'text/plain' }), path: 'pasted.txt' }]);
 };
 
 // ---- deobfuscator ----

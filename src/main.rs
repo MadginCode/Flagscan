@@ -29,8 +29,11 @@ enum Cmd {
     /// Scan from the terminal
     Scan {
         /// Files or folders
-        #[arg(required = true)]
+        #[arg(required_unless_present = "text")]
         paths: Vec<PathBuf>,
+        /// Scan this string instead of (or as well as) files, e.g. a bit string or base64 blob ("-" reads stdin)
+        #[arg(short, long)]
+        text: Option<String>,
         /// Flag format, repeatable: -f flag -f 'picoCTF{}' (defaults to your saved web UI settings)
         #[arg(short, long = "format")]
         formats: Vec<String>,
@@ -152,7 +155,7 @@ fn run() -> anyhow::Result<()> {
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(server::serve(server::ServeOpts { bind, port, open: !no_open, update_check: !no_update_check }))
         }
-        Cmd::Scan { paths, formats, regex, generic, case_sensitive, depth, passwords, wordlist, timeout, threads, extract, report, verbose, json } => {
+        Cmd::Scan { mut paths, text, formats, regex, generic, case_sensitive, depth, passwords, wordlist, timeout, threads, extract, report, verbose, json } => {
             let mut cfg = ScanConfig::load();
             if !formats.is_empty() {
                 cfg.formats = formats;
@@ -180,6 +183,24 @@ fn run() -> anyhow::Result<()> {
             if let Some(dir) = &extract {
                 std::fs::create_dir_all(dir)?;
             }
+            let _tmp = match text {
+                Some(t) => {
+                    let t = if t == "-" {
+                        let mut s = String::new();
+                        std::io::Read::read_to_string(&mut std::io::stdin(), &mut s)?;
+                        s
+                    } else {
+                        t
+                    };
+                    let dir = std::env::temp_dir().join(format!("flagscan-text-{}", std::process::id()));
+                    std::fs::create_dir_all(&dir)?;
+                    let f = dir.join("text.txt");
+                    std::fs::write(&f, t)?;
+                    paths.push(f);
+                    Some(TempDir(dir))
+                }
+                None => None,
+            };
             let res = engine::scan_blocking(&cfg, &paths, extract)?;
             if let Some(path) = &report {
                 let is_json = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"));
@@ -387,5 +408,13 @@ fn run() -> anyhow::Result<()> {
             println!("{}", ScanConfig::path().map(|p| p.display().to_string()).unwrap_or_else(|| "(none)".into()));
             Ok(())
         }
+    }
+}
+
+/// Removes a temporary folder when dropped.
+struct TempDir(PathBuf);
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }

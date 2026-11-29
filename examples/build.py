@@ -60,6 +60,8 @@ TECHNIQUES = {
     "46_pdf_filters.pdf": "PDF streams with LZW and ASCIIHex filters",
     "47_macro.doc": "VBA macro in an Office (OLE) document",
     "48_headerless.pdf.txt": "PDF saved with no header (try: flagscan repair); its LZW stream holds the flag",
+    "49_hamming.txt": "Hamming(7,4) code in 7-bit groups, with flipped bits that get corrected",
+    "50_hamming_secded.txt": "Extended Hamming(16,11), data bits first, one bit error in every other block",
     "deep/nested/dir/31_reverse_b64.txt": "Reversed base64, nested in subfolders",
     "visual/plane.png": "Flag drawn into blue bit 0: open it in Stego tools > bit planes",
     "visual/spectrogram.wav": "Flag drawn into the spectrogram: open it in Stego tools",

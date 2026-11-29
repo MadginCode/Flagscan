@@ -10,6 +10,7 @@ pub mod carve;
 pub mod containers;
 pub mod encodings;
 pub mod formats;
+pub mod hamming;
 pub mod stego;
 pub mod examples;
 pub mod http;

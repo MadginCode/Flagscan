@@ -326,5 +326,21 @@ def ole_with_macro(flag):
     return bytes(h) + data + fatbytes + dirb
 w("47_macro.doc", ole_with_macro(F("vba_macro")), F("vba_macro"))
 
+# --- PDF saved without its header; the flag is in an LZW stream, so it is only decoded once the
+# --- scanner has rebuilt the header (and its offsets) ---
+def simple_pdf(content):
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] /Contents 4 0 R >>",
+            b"<< /Length " + str(len(content)).encode() + b" /Filter /LZWDecode >>\nstream\n" + content + b"\nendstream"]
+    out = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"; offs = []
+    for i, o in enumerate(objs):
+        offs.append(len(out)); out += b"%d 0 obj\n" % (i + 1) + o + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 5\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % o for o in offs)
+    out += b"trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % x
+    return out
+hp = simple_pdf(pdf_lzw_encode(("BT /F1 12 Tf 10 50 Td (%s) Tj ET" % F("headerless_pdf")).encode()))
+w("48_headerless.pdf.txt", hp[hp.index(b"1 0 obj"):], F("headerless_pdf"))
+
 open(os.path.join(os.path.dirname(OUT.rstrip("/")), "expected.txt"), "w").write("\n".join(expected) + "\n")
 print(len(expected), "flags hidden")

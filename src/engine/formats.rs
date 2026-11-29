@@ -30,6 +30,14 @@ pub fn expand(data: &[u8], kind: Option<&str>, kids: &mut Vec<Child>, notes: &mu
 
 /// Files whose magic bytes were tampered with but whose structure is intact.
 fn repair_magic(d: &[u8], kids: &mut Vec<Child>, notes: &mut Vec<String>) {
+    // PDF content whose header is missing or damaged: rebuild it so its streams get decoded and
+    // the user can open it.
+    if super::repair::looks_like_pdf_body(d)
+        && let Ok(r) = super::repair::repair(d, None, super::repair::Mode::Auto, None)
+    {
+        notes.push("PDF with a missing or damaged header: rebuilt it (header + offsets), see Extracted files".into());
+        kids.push(Child::new("PDF header rebuilt", r.data).artifact());
+    }
     if d.len() > 33 && &d[12..16] == b"IHDR" && !d.starts_with(b"\x89PNG\r\n\x1a\n") {
         let mut f = d.to_vec();
         f[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
@@ -391,12 +399,11 @@ fn pdf_lzw(d: &[u8]) -> Option<Vec<u8>> {
             }
             let entry = if code < table.len() {
                 table[code].clone()
-            } else if let Some(p) = prev {
+            } else {
+                let p = prev?;
                 let mut e = table[p].clone();
                 e.push(table[p][0]);
                 e
-            } else {
-                return None;
             };
             out.extend_from_slice(&entry);
             if let Some(p) = prev {

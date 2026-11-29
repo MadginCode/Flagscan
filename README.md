@@ -10,6 +10,7 @@ One Rust binary, no runtime dependencies, web UI on `http://127.0.0.1:7878`, upd
 flagscan                       # web UI, opens your browser
 flagscan scan ./challenge -f 'picoCTF{}' -v
 flagscan scan dump.pcap --extract out/      # also save everything extracted
+flagscan repair broken.txt -t good.pdf      # rebuild a file with a missing/damaged header
 flagscan update                # install the latest release
 ```
 
@@ -17,7 +18,7 @@ flagscan update                # install the latest release
 
 ## Try it on the built-in examples
 
-flagscan ships with 47 small challenges, one per technique (base64 chains, XOR, LSB, QR codes, pcaps, Office macros, and so on), so you can see what it does before using it on a real CTF.
+flagscan ships with 48 small challenges, one per technique (base64 chains, XOR, LSB, QR codes, pcaps, Office macros, and so on), so you can see what it does before using it on a real CTF.
 
 - **Web UI**: click **Try the built-in examples**. A checklist shows each technique and whether it was solved; the visual ones (a flag drawn into a bit plane or a spectrogram) open straight in the Stego tools.
 - **Terminal**:
@@ -55,6 +56,21 @@ The Hints tab lists what looked suspicious even when no flag matched: an encrypt
 - **Per-file timeout**: `--timeout <ms>` (or the Per-file timeout field) abandons any single file that takes too long and moves on, so one pathological file can't stall a folder scan.
 - **Reports**: download a Markdown or JSON report from the web UI after a scan, or write one from the CLI with `--report out.md` / `--report out.json`. Every input file also gets a triage line (type, size, SHA-256, entropy).
 
+## Rebuild a broken file
+
+Some challenges hand you a file whose header has been stripped or overwritten, like a PDF saved as a "text file" with no `%PDF` header. Give flagscan a good file of the same type and it clones that file's header in:
+
+```sh
+flagscan repair broken.txt --template good.pdf      # writes broken.repaired.pdf next to it
+flagscan repair broken.txt --template good.pdf --scan   # and scan the result for flags
+```
+
+In the web UI, use **Rebuild a broken file**: drop the broken file and (optionally) a good one, click **Rebuild**, then download, open, or scan the result.
+
+**PDFs** get extra care, because a PDF's cross-reference table stores the byte offset of every object, so a header of the wrong length makes strict readers reject the file. flagscan works out the length the original header had (from `startxref`, or from the table's own entries, including compressed cross-reference streams), pads the cloned header to exactly that length so every offset is correct again, and puts back a missing `startxref` / `%%EOF`. If the offsets can't be reused, it rebuilds the cross-reference table and trailer. The template is optional for PDFs; without one a standard `%PDF-1.7` header is used. When scanning, header-less PDFs are rebuilt automatically so their streams get searched.
+
+**Other formats** (PNG, JPEG, GIF, ZIP, 7z, gzip, bzip2, xz, zstd, RAR, ELF, BMP, TIFF, WAV, WebP, OLE, pcap, Ogg): the template's header bytes are copied in. flagscan detects whether the original bytes were overwritten or removed; force it with `--mode replace` or `--mode insert`, or set the header length with `--header-bytes N` for formats it doesn't know.
+
 ## Auto-update
 
 On startup the app checks the latest GitHub release of `MadginCode/Flagscan`. If it is newer, the web UI shows "Update and restart": it downloads the build for your platform, verifies the SHA-256 digest GitHub publishes for the asset, replaces the binary and restarts in place. `flagscan update` does the same from a terminal; `--no-update-check` turns the check off.
@@ -89,7 +105,7 @@ cargo build --release   # target/release/flagscan
 
 Pure Rust apart from the TLS crypto, so it builds on Linux, macOS and Windows with a normal Rust toolchain.
 
-`tests/make_fixtures.py` generates layered challenges hiding 45 flags (needs `pillow py7zr zstandard qrcode` and the `zip` command). CI runs the scanner over them and fails if any flag is missed.
+`tests/make_fixtures.py` generates layered challenges hiding 46 flags (needs `pillow py7zr zstandard qrcode` and the `zip` command). CI runs the scanner over them and fails if any flag is missed.
 
 ```sh
 python3 tests/make_fixtures.py target/fixtures/files

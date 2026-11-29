@@ -267,6 +267,12 @@
    "visual": false
   },
   {
+   "file": "48_headerless.pdf.txt",
+   "technique": "PDF saved with no header (try: flagscan repair); its LZW stream holds the flag",
+   "flag": "flag{headerless_pdf}",
+   "visual": false
+  },
+  {
    "file": "deep/nested/dir/31_reverse_b64.txt",
    "technique": "Reversed base64, nested in subfolders",
    "flag": "flag{reverse_then_b64}",

@@ -56,6 +56,7 @@ label.row { display: flex; align-items: center; gap: 8px; margin: 4px 0; cursor:
 label.row small { color: var(--steel); }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; }
 .btn { border: 1px solid var(--ink); background: var(--ink); color: var(--bg); border-radius: 6px; padding: 7px 14px; cursor: pointer; font-weight: 600; }
+a.btn { text-decoration: none; display: inline-block; }
 .btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); font-weight: 500; }
 .btn:disabled { opacity: .5; cursor: default; }
 .saved { color: var(--ok); font-size: 13px; margin-left: 8px; }
@@ -99,6 +100,18 @@ nav.tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: va
 #toolDrop { border: 2px dashed var(--line); border-radius: 8px; padding: 16px; text-align: center; color: var(--steel); }
 #toolDrop.over { border-color: var(--focus); color: var(--ink); }
 #toolDrop button { border: 0; background: none; color: var(--focus); text-decoration: underline; cursor: pointer; }
+.repairGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.slot { border: 2px dashed var(--line); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.slot.over { border-color: var(--focus); }
+.slot.filled { border-style: solid; }
+.slotName { color: var(--steel); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot.filled .slotName { color: var(--ink); font-family: var(--mono); }
+.repairRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
+.repairRow select { margin-left: 6px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+#repairOut ol { margin: 12px 0 8px; padding-left: 20px; font-size: 14px; }
+#repairOut ol li { margin: 3px 0; }
+.repairActions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+@media (max-width: 820px) { .repairGrid { grid-template-columns: 1fr; } }
 #modal { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 50; }
 #modal .sheet { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; max-width: min(1100px, 95vw); max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; }
 .sheetbar { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--line); }
@@ -164,7 +177,7 @@ nav.tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: va
     <input type="file" id="fileIn" multiple hidden>
     <input type="file" id="dirIn" webkitdirectory hidden>
   </div>
-  <p class="examplesLine">New here? <button class="btn ghost" id="tryExamples">Try the built-in examples</button> <span class="hint">47 small challenges, one per technique, bundled with the app.</span></p>
+  <p class="examplesLine">New here? <button class="btn ghost" id="tryExamples">Try the built-in examples</button> <span class="hint">48 small challenges, one per technique, bundled with the app.</span></p>
 
   <div id="status" role="status"></div>
   <div id="exampleBoard" hidden></div>
@@ -180,6 +193,24 @@ nav.tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: va
   <h2 style="margin-top:34px">Stego tools</h2>
   <p class="hint" style="margin-bottom:8px">Drop any image to see its bit planes, or a WAV to see its spectrogram. Use this for flags that are drawn into a plane or the audio, which the scanner can't read on its own.</p>
   <div id="toolDrop">Drop an image or WAV here, or <button id="toolPick">choose a file</button>.<input type="file" id="toolIn" hidden></div>
+
+  <h2 style="margin-top:34px">Rebuild a broken file</h2>
+  <p class="hint" style="margin-bottom:10px">For a file whose header is missing or damaged, like a PDF saved as a text file with no header. Give a good file of the same type and its header is cloned in. For PDFs the template is optional, and the byte offsets inside the file are fixed too so readers can open it.</p>
+  <div class="repairGrid">
+    <div class="slot" id="slotBroken" data-slot="broken"><strong>Broken file</strong><span class="slotName">Drop it here or <button class="link pick">choose</button></span><input type="file" hidden></div>
+    <div class="slot" id="slotTemplate" data-slot="template"><strong>Good file of the same type</strong><span class="slotName">Optional for PDFs. Drop or <button class="link pick">choose</button></span><input type="file" hidden></div>
+  </div>
+  <div class="repairRow">
+    <label>Non-PDF files: header bytes are
+      <select id="repairMode">
+        <option value="auto">detected automatically</option>
+        <option value="replace">damaged (overwrite them)</option>
+        <option value="insert">missing (insert them)</option>
+      </select>
+    </label>
+    <button class="btn" id="repairBtn" disabled>Rebuild</button>
+  </div>
+  <div id="repairOut"></div>
 </section>
 </main>
 
@@ -476,6 +507,59 @@ async function showHex(url, name) {
     $('#modalBody').innerHTML = `<pre class="hex">${esc(out)}</pre>`;
   } catch (e) { $('#modalBody').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
+
+// ---- rebuild a broken file ----
+const repairFiles = { broken: null, template: null };
+document.querySelectorAll('.slot').forEach(slot => {
+  const input = slot.querySelector('input');
+  const set = f => {
+    if (!f) return;
+    repairFiles[slot.dataset.slot] = f;
+    slot.classList.add('filled');
+    slot.querySelector('.slotName').innerHTML = `${esc(f.name)} <span class="size">${fmtSize(f.size)}</span> <button class="link clear">remove</button>`;
+    slot.querySelector('.clear').onclick = e => {
+      e.stopPropagation();
+      repairFiles[slot.dataset.slot] = null; input.value = '';
+      slot.classList.remove('filled');
+      slot.querySelector('.slotName').innerHTML = slot.dataset.slot === 'broken'
+        ? 'Drop it here or <button class="link pick">choose</button>'
+        : 'Optional for PDFs. Drop or <button class="link pick">choose</button>';
+      $('#repairBtn').disabled = !repairFiles.broken;
+    };
+    $('#repairBtn').disabled = !repairFiles.broken;
+  };
+  slot.addEventListener('click', e => { if (e.target.classList.contains('pick')) input.click(); });
+  input.onchange = () => set(input.files[0]);
+  ['dragenter', 'dragover'].forEach(t => slot.addEventListener(t, e => { e.preventDefault(); slot.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(t => slot.addEventListener(t, () => slot.classList.remove('over')));
+  slot.addEventListener('drop', e => { e.preventDefault(); set(e.dataTransfer.files[0]); });
+});
+
+let repaired = null;
+$('#repairBtn').onclick = async () => {
+  if (!repairFiles.broken) return;
+  const fd = new FormData();
+  fd.append('broken', repairFiles.broken, repairFiles.broken.name);
+  if (repairFiles.template) fd.append('template', repairFiles.template, repairFiles.template.name);
+  fd.append('mode', $('#repairMode').value);
+  $('#repairOut').innerHTML = '<p class="hint">Rebuilding…</p>';
+  const r = await api('/api/tools/repair', { method: 'POST', body: fd });
+  const j = await r.json();
+  if (!r.ok) { $('#repairOut').innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+  const bytes = Uint8Array.from(atob(j.data), c => c.charCodeAt(0));
+  const mime = j.kind === 'pdf' ? 'application/pdf' : j.kind === 'png' ? 'image/png' : j.kind === 'jpeg' ? 'image/jpeg' : j.kind === 'gif' ? 'image/gif' : 'application/octet-stream';
+  repaired = new File([bytes], j.name, { type: mime });
+  const url = URL.createObjectURL(repaired);
+  const viewable = ['pdf', 'png', 'jpeg', 'gif', 'bmp', 'webp'].includes(j.kind);
+  $('#repairOut').innerHTML = `<ol>${j.steps.map(st => `<li>${esc(st)}</li>`).join('')}</ol>
+    <div class="repairActions">
+      <a class="btn" href="${url}" download="${esc(j.name)}">Download ${esc(j.name)}</a>
+      ${viewable ? `<a class="btn ghost" href="${url}" target="_blank" rel="noopener">Open</a>` : ''}
+      <button class="btn ghost" id="repairScan">Scan it for flags</button>
+      <span class="size">${esc(j.kind)}, ${fmtSize(j.size)}</span>
+    </div>`;
+  $('#repairScan').onclick = () => { uploadFiles([{ file: repaired, path: j.name }]); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+};
 
 // ---- standalone stego tools ----
 async function toolUpload(file) {

@@ -273,6 +273,18 @@
    "visual": false
   },
   {
+   "file": "49_hamming.txt",
+   "technique": "Hamming(7,4) code in 7-bit groups, with flipped bits that get corrected",
+   "flag": "flag{hamming74}",
+   "visual": false
+  },
+  {
+   "file": "50_hamming_secded.txt",
+   "technique": "Extended Hamming(16,11), data bits first, one bit error in every other block",
+   "flag": "flag{hamming_secded}",
+   "visual": false
+  },
+  {
    "file": "deep/nested/dir/31_reverse_b64.txt",
    "technique": "Reversed base64, nested in subfolders",
    "flag": "flag{reverse_then_b64}",

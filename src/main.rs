@@ -29,8 +29,11 @@ enum Cmd {
     /// Scan from the terminal
     Scan {
         /// Files or folders
-        #[arg(required = true)]
+        #[arg(required_unless_present = "text")]
         paths: Vec<PathBuf>,
+        /// Scan this string instead of (or as well as) files, e.g. a bit string or base64 blob ("-" reads stdin)
+        #[arg(short, long)]
+        text: Option<String>,
         /// Flag format, repeatable: -f flag -f 'picoCTF{}' (defaults to your saved web UI settings)
         #[arg(short, long = "format")]
         formats: Vec<String>,
@@ -91,6 +94,26 @@ enum Cmd {
         #[arg(long)]
         scan: bool,
     },
+    /// Turn obfuscated Python or C (scrambled names, exec layers, macros, inverted ifs) into readable code
+    Deobf {
+        /// The obfuscated source file ("-" reads stdin)
+        file: PathBuf,
+        /// Write the cleaned code here instead of stdout
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// python or c (default: guessed from the extension and content)
+        #[arg(long)]
+        lang: Option<String>,
+        /// Also rename short meaningless names (a, b, x1), not only scrambled ones
+        #[arg(long)]
+        rename_all: bool,
+        /// Scan the original and the cleaned code for flags
+        #[arg(long)]
+        scan: bool,
+        /// Print the full result (code, notes, renames) as JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// Unpack the built-in example challenges, or scan them as a self-test (--scan)
     Examples {
         /// Folder to write the examples into
@@ -132,7 +155,7 @@ fn run() -> anyhow::Result<()> {
             let rt = tokio::runtime::Runtime::new()?;
             rt.block_on(server::serve(server::ServeOpts { bind, port, open: !no_open, update_check: !no_update_check }))
         }
-        Cmd::Scan { paths, formats, regex, generic, case_sensitive, depth, passwords, wordlist, timeout, threads, extract, report, verbose, json } => {
+        Cmd::Scan { mut paths, text, formats, regex, generic, case_sensitive, depth, passwords, wordlist, timeout, threads, extract, report, verbose, json } => {
             let mut cfg = ScanConfig::load();
             if !formats.is_empty() {
                 cfg.formats = formats;
@@ -160,6 +183,24 @@ fn run() -> anyhow::Result<()> {
             if let Some(dir) = &extract {
                 std::fs::create_dir_all(dir)?;
             }
+            let _tmp = match text {
+                Some(t) => {
+                    let t = if t == "-" {
+                        let mut s = String::new();
+                        std::io::Read::read_to_string(&mut std::io::stdin(), &mut s)?;
+                        s
+                    } else {
+                        t
+                    };
+                    let dir = std::env::temp_dir().join(format!("flagscan-text-{}", std::process::id()));
+                    std::fs::create_dir_all(&dir)?;
+                    let f = dir.join("text.txt");
+                    std::fs::write(&f, t)?;
+                    paths.push(f);
+                    Some(TempDir(dir))
+                }
+                None => None,
+            };
             let res = engine::scan_blocking(&cfg, &paths, extract)?;
             if let Some(path) = &report {
                 let is_json = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("json"));
@@ -218,6 +259,64 @@ fn run() -> anyhow::Result<()> {
                 for f in &res.findings {
                     println!("{}  [{}]", f.flag, f.chains[0].join(" -> "));
                 }
+            }
+            Ok(())
+        }
+        Cmd::Deobf { file, out, lang, rename_all, scan, json } => {
+            use flagscan::engine::deobf;
+            let (name, src) = if file.as_os_str() == "-" {
+                let mut s = String::new();
+                std::io::Read::read_to_string(&mut std::io::stdin(), &mut s)?;
+                (None, s)
+            } else {
+                let b = std::fs::read(&file).map_err(|e| anyhow::anyhow!("{}: {e}", file.display()))?;
+                (Some(file.to_string_lossy().into_owned()), String::from_utf8_lossy(&b).into_owned())
+            };
+            let lang = match lang {
+                Some(l) => deobf::Lang::parse(&l).ok_or_else(|| anyhow::anyhow!("unknown language {l:?} (use python or c)"))?,
+                None => deobf::detect(name.as_deref(), &src),
+            };
+            let r = deobf::deobfuscate(&src, lang, rename_all).map_err(anyhow::Error::msg)?;
+            let flags: Vec<String> = if scan {
+                let m = flagscan::config::FlagMatcher::new(&ScanConfig::load())?;
+                let mut v: Vec<String> = m.find_all(src.as_bytes()).into_iter().chain(m.find_all(r.code.as_bytes())).chain(m.find_all(r.behaviour.join("\n").as_bytes())).map(|x| x.1).collect();
+                v.sort();
+                v.dedup();
+                v
+            } else {
+                vec![]
+            };
+            if json {
+                let mut val = serde_json::to_value(&r)?;
+                val["flags"] = serde_json::json!(flags);
+                println!("{}", serde_json::to_string_pretty(&val)?);
+                return Ok(());
+            }
+            match &out {
+                Some(o) => std::fs::write(o, &r.code)?,
+                None => print!("{}", r.code),
+            }
+            let mut notes = String::new();
+            for s in &r.summary {
+                notes += &format!("  - {s}\n");
+            }
+            if !r.behaviour.is_empty() {
+                notes += "What it does:\n";
+                for s in &r.behaviour {
+                    notes += &format!("  - {s}\n");
+                }
+            }
+            for w in &r.warnings {
+                notes += &format!("  ! {w}\n");
+            }
+            for f in &flags {
+                notes += &format!("Flag: {f}\n");
+            }
+            if let Some(o) = &out {
+                notes += &format!("Wrote {} ({} renames)\n", o.display(), r.renames.len());
+            }
+            if !notes.is_empty() {
+                eprint!("\n[flagscan deobf, {}]\n{notes}", r.language);
             }
             Ok(())
         }
@@ -309,5 +408,13 @@ fn run() -> anyhow::Result<()> {
             println!("{}", ScanConfig::path().map(|p| p.display().to_string()).unwrap_or_else(|| "(none)".into()));
             Ok(())
         }
+    }
+}
+
+/// Removes a temporary folder when dropped.
+struct TempDir(PathBuf);
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }

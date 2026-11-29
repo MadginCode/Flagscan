@@ -112,6 +112,23 @@ nav.tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: va
 #repairOut ol li { margin: 3px 0; }
 .repairActions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 @media (max-width: 820px) { .repairGrid { grid-template-columns: 1fr; } }
+.pasteBox { margin: 10px 0 0; }
+.pasteBox summary { cursor: pointer; color: var(--steel); font-size: 14px; }
+.pasteBox textarea { margin: 8px 0; }
+#deobfIn { min-height: 180px; tab-size: 4; }
+#deobfIn.over { border-color: var(--focus); outline: 2px dashed var(--focus); }
+#deobfOut .flag { margin: 12px 0; }
+.deobfNotes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 24px; margin: 12px 0; font-size: 14px; }
+.deobfNotes h3 { font-size: 13px; color: var(--steel); font-weight: 600; margin: 0 0 4px; }
+.deobfNotes ul { margin: 0; padding-left: 18px; }
+.deobfNotes li { margin: 2px 0; }
+.deobfNotes .decoded { font-family: var(--mono); }
+#deobfCode { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; font: 13px/1.5 var(--mono); overflow: auto; max-height: 70vh; tab-size: 4; white-space: pre; margin: 8px 0; }
+#deobfCode .cm { color: var(--ok); }
+.renames { font-size: 13px; border-collapse: collapse; margin-top: 6px; }
+.renames td { padding: 2px 14px 2px 0; font-family: var(--mono); }
+.renames td:last-child { font-family: var(--sans); color: var(--steel); }
+@media (max-width: 820px) { .deobfNotes { grid-template-columns: 1fr; } }
 #modal { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 24px; z-index: 50; }
 #modal .sheet { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; max-width: min(1100px, 95vw); max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; }
 .sheetbar { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--line); }
@@ -177,7 +194,12 @@ nav.tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: va
     <input type="file" id="fileIn" multiple hidden>
     <input type="file" id="dirIn" webkitdirectory hidden>
   </div>
-  <p class="examplesLine">New here? <button class="btn ghost" id="tryExamples">Try the built-in examples</button> <span class="hint">48 small challenges, one per technique, bundled with the app.</span></p>
+  <details class="pasteBox">
+    <summary>Or paste text to scan</summary>
+    <textarea id="pasteIn" rows="4" spellcheck="false" placeholder="A bit string, base64 blob, Morse, hex… anything you were given as text"></textarea>
+    <button class="btn" id="pasteScan" disabled>Scan text</button>
+  </details>
+  <p class="examplesLine">New here? <button class="btn ghost" id="tryExamples">Try the built-in examples</button> <span class="hint">50 small challenges, one per technique, bundled with the app.</span></p>
 
   <div id="status" role="status"></div>
   <div id="exampleBoard" hidden></div>
@@ -211,6 +233,20 @@ nav.tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: va
     <button class="btn" id="repairBtn" disabled>Rebuild</button>
   </div>
   <div id="repairOut"></div>
+
+  <h2 style="margin-top:34px">Clean up obfuscated code</h2>
+  <p class="hint" style="margin-bottom:10px">Paste or drop a Python or C file with names like <code>IIlIIllI</code>, exec layers, lambdas, inverted ifs or macro tricks. You get readable code with guessed names and notes on what it does. The code is analysed, never run.</p>
+  <textarea id="deobfIn" spellcheck="false" placeholder="Paste code here, or drop a .py / .c file"></textarea>
+  <div class="repairRow">
+    <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">
+      <label>Language
+        <select id="deobfLang"><option value="auto">detect</option><option value="python">Python</option><option value="c">C / C++</option></select>
+      </label>
+      <label class="row" style="margin:0"><input type="checkbox" id="deobfAll"> Also rename short names like <code>a</code>, <code>x1</code></label>
+    </div>
+    <button class="btn" id="deobfBtn" disabled>Clean up</button>
+  </div>
+  <div id="deobfOut"></div>
 </section>
 </main>
 
@@ -559,6 +595,77 @@ $('#repairBtn').onclick = async () => {
       <span class="size">${esc(j.kind)}, ${fmtSize(j.size)}</span>
     </div>`;
   $('#repairScan').onclick = () => { uploadFiles([{ file: repaired, path: j.name }]); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+};
+
+// ---- scan pasted text ----
+$('#pasteIn').addEventListener('input', () => { $('#pasteScan').disabled = !$('#pasteIn').value.trim(); });
+$('#pasteScan').onclick = () => {
+  const text = $('#pasteIn').value;
+  if (text.trim()) uploadFiles([{ file: new File([text], 'pasted.txt', { type: 'text/plain' }), path: 'pasted.txt' }]);
+};
+
+// ---- deobfuscator ----
+let deobfName = null;
+const deobfIn = $('#deobfIn');
+deobfIn.addEventListener('input', () => { $('#deobfBtn').disabled = !deobfIn.value.trim(); });
+['dragenter', 'dragover'].forEach(t => deobfIn.addEventListener(t, e => { e.preventDefault(); deobfIn.classList.add('over'); }));
+['dragleave', 'drop'].forEach(t => deobfIn.addEventListener(t, () => deobfIn.classList.remove('over')));
+deobfIn.addEventListener('drop', async e => {
+  const f = e.dataTransfer.files[0];
+  if (!f) return;
+  e.preventDefault();
+  deobfName = f.name;
+  deobfIn.value = await f.text();
+  $('#deobfBtn').disabled = !deobfIn.value.trim();
+});
+function highlightComments(code, lang) {
+  const re = lang === 'python' ? /^(\s*)(#.*)$/ : /(\/\*.*?\*\/|\/\/.*$)/;
+  return code.split('\n').map(l => {
+    const m = l.match(re);
+    if (!m) return esc(l);
+    const i = l.indexOf(lang === 'python' ? m[2] : m[1]);
+    const c = lang === 'python' ? m[2] : m[1];
+    return esc(l.slice(0, i)) + `<span class="cm">${esc(c)}</span>` + esc(l.slice(i + c.length));
+  }).join('\n');
+}
+$('#deobfBtn').onclick = async () => {
+  const code = deobfIn.value;
+  if (!code.trim()) return;
+  $('#deobfBtn').disabled = true;
+  $('#deobfOut').innerHTML = '<p class="hint">Cleaning…</p>';
+  try {
+    const r = await api('/api/tools/deobf', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code, name: deobfName, lang: $('#deobfLang').value, rename_all: $('#deobfAll').checked }) });
+    const j = await r.json();
+    if (!r.ok) { $('#deobfOut').innerHTML = `<p class="err">${esc(j.error)}</p>`; return; }
+    const ext = j.language === 'python' ? 'py' : 'c';
+    const outName = (deobfName ? deobfName.replace(/\.[^.]+$/, '') : 'challenge') + '.clean.' + ext;
+    const url = URL.createObjectURL(new Blob([j.code], { type: 'text/plain' }));
+    const decoded = j.behaviour.filter(b => b.startsWith('decoded: ')).map(b => b.slice(9));
+    const rest = j.behaviour.filter(b => !b.startsWith('decoded: '));
+    const li = a => a.map(x => `<li>${esc(x)}</li>`).join('');
+    $('#deobfOut').innerHTML = `
+      ${j.flags.map(f => `<div class="flag"><div class="val"><code>${esc(f)}</code><button class="copy" data-copy="${esc(f)}">Copy</button></div></div>`).join('')}
+      <div class="deobfNotes">
+        <div><h3>What was cleaned</h3><ul>${li(j.summary) || '<li>Nothing looked obfuscated</li>'}</ul></div>
+        <div><h3>What it does</h3><ul>${decoded.map(d => `<li class="decoded">${esc(d)}</li>`).join('')}${li(rest) || (decoded.length ? '' : '<li>No notable operations found</li>')}</ul></div>
+      </div>
+      ${j.warnings.length ? `<ul class="err">${li(j.warnings)}</ul>` : ''}
+      <div class="repairActions">
+        <button class="btn" id="deobfCopy">Copy code</button>
+        <a class="btn ghost" href="${url}" download="${esc(outName)}">Download ${esc(outName)}</a>
+        <span class="size">${j.language === 'python' ? 'Python' : 'C'}, ${j.code.split('\n').length} lines</span>
+      </div>
+      <pre id="deobfCode">${highlightComments(j.code, j.language)}</pre>
+      ${j.renames.length ? `<details class="more"><summary>${j.renames.length} renamed identifiers</summary>
+        <table class="renames">${j.renames.map(([a, b, k]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td><td>${esc(k)}</td></tr>`).join('')}</table></details>` : ''}`;
+    $('#deobfCopy').onclick = e => { navigator.clipboard.writeText(j.code); e.target.textContent = 'Copied'; };
+    $('#deobfOut').querySelectorAll('[data-copy]').forEach(b => b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; });
+  } catch (e) {
+    $('#deobfOut').innerHTML = `<p class="err">${esc(String(e))}</p>`;
+  } finally {
+    $('#deobfBtn').disabled = !deobfIn.value.trim();
+  }
 };
 
 // ---- standalone stego tools ----

@@ -18,7 +18,7 @@ flagscan update                # install the latest release
 
 ## Try it on the built-in examples
 
-flagscan ships with 48 small challenges, one per technique (base64 chains, XOR, LSB, QR codes, pcaps, Office macros, and so on), so you can see what it does before using it on a real CTF.
+flagscan ships with 50 small challenges, one per technique (base64 chains, XOR, LSB, QR codes, pcaps, Office macros, and so on), so you can see what it does before using it on a real CTF.
 
 - **Web UI**: click **Try the built-in examples**. A checklist shows each technique and whether it was solved; the visual ones (a flag drawn into a bit plane or a spectrogram) open straight in the Stego tools.
 - **Terminal**:
@@ -37,13 +37,22 @@ Every derived blob is scanned again, so these chain in any order up to the depth
 
 | Module | Covers |
 | --- | --- |
-| Encodings | base64, base64url, base32, base45, base58, base62, base91, ascii85, hex (plain, `de:ad`, `\x41`, `0x41`), binary, decimal, octal, URL, HTML entities, quoted-printable, uuencode, Morse, Bacon, Brainfuck, Ook, UTF-16 LE/BE strings |
+| Encodings | base64, base64url, base32, base45, base58, base62, base91, ascii85, hex (plain, `de:ad`, `\x41`, `0x41`), binary, Hamming codes (below), decimal, octal, URL, HTML entities, quoted-printable, uuencode, Morse, Bacon, Brainfuck, Ook, UTF-16 LE/BE strings |
 | Archives | zip (with password guessing + wordlist), tar, 7z (with password guessing + wordlist), gzip, zlib, bzip2, xz, lzma, zstd |
 | Metadata | EXIF; PNG text chunks, unknown chunks, data after IEND, IHDR CRC mismatch (brute-forces the real width/height and gives you the repaired image), pixel data taller than the header; JPEG comments and data after EOI; PDF streams (FlateDecode, LZW, ASCIIHex, ASCII85, RunLength filters); OLE / compound files with VBA macro source (MS-OVBA decompressed); pcap/pcapng TCP/UDP/ICMP flows with HTTP file extraction (chunked + gzip/deflate bodies, multipart uploads) and FTP transfer hints, DNS query names (and joined first labels for exfil), USB keyboard keystrokes; repaired PNG/JPEG signatures |
 | QR / barcodes | QR, Data Matrix, Aztec, PDF417 and common 1D barcodes, decoded from any image (including carved, repaired, or LSB-extracted images) |
 | Embedded files | binwalk-style carving by magic bytes |
 | LSB stego | zsteg-style bit planes for PNG/BMP/GIF/TIFF/WebP (R, G, B, A, RGB, BGR, RGBA; 1 and 2 bits; both bit orders; row and column order) and WAV samples |
 | Ciphers | single-byte and short repeating-key XOR, Caesar (any shift), ROT13, ROT47, Atbash, and Vigenere, all recovered by known plaintext on your flag prefix (fast on big files); whole files XORed to hide a PNG/zip/PDF header; reversed data |
+
+**Hamming codes:** a long run of 0s and 1s is also tried as Hamming(7,4), (15,11) and (31,26), and as the extended SECDED versions (8,4), (16,11) and (32,26). Parity bits can sit at the power-of-two positions, before the data, or after it. Single flipped bits are corrected, and the finding tells you which variant and how many bits were fixed. Spaces or line breaks between groups are fine; groups of a consistent size (say 7) narrow the search to that block size.
+
+To scan a string you were given instead of a file, use `--text`:
+
+```sh
+flagscan scan --text "0110011 1001100 ..."
+echo "0110011 1001100 ..." | flagscan scan --text -
+```
 
 Flag formats: enter prefixes like `flag{}`, `CTF{`, `picoCTF`. Prefix case is ignored by default. Add a custom regex for odd formats, or turn on "Also report any word{…}" when you don't know the format (noisier).
 
@@ -70,6 +79,31 @@ In the web UI, use **Rebuild a broken file**: drop the broken file and (optional
 **PDFs** get extra care, because a PDF's cross-reference table stores the byte offset of every object, so a header of the wrong length makes strict readers reject the file. flagscan works out the length the original header had (from `startxref`, or from the table's own entries, including compressed cross-reference streams), pads the cloned header to exactly that length so every offset is correct again, and puts back a missing `startxref` / `%%EOF`. If the offsets can't be reused, it rebuilds the cross-reference table and trailer. The template is optional for PDFs; without one a standard `%PDF-1.7` header is used. When scanning, header-less PDFs are rebuilt automatically so their streams get searched.
 
 **Other formats** (PNG, JPEG, GIF, ZIP, 7z, gzip, bzip2, xz, zstd, RAR, ELF, BMP, TIFF, WAV, WebP, OLE, pcap, Ogg): the template's header bytes are copied in. flagscan detects whether the original bytes were overwritten or removed; force it with `--mode replace` or `--mode insert`, or set the header length with `--header-bytes N` for formats it doesn't know.
+
+## Clean up obfuscated Python or C
+
+Reversing challenges often hand you a script with names like `IIlIIllI`, `exec(zlib.decompress(base64...))` layers, lambdas, inverted ifs, or C full of `#define` tricks. flagscan turns it back into readable code:
+
+```sh
+flagscan deobf chall.py                  # clean code on stdout, notes on stderr
+flagscan deobf chall.c -o chall.clean.c --scan
+```
+
+In the web UI, paste or drop the file into **Clean up obfuscated code**.
+
+The input is analysed, never run. For **Python** (needs Python 3.9+ on the PATH, or set `FLAGSCAN_PYTHON`) it works on the syntax tree:
+
+- unwraps `exec`/`eval` layers built from base64, base32/85, hex, zlib, bz2, lzma, rot13 and string tricks, including `getattr(__builtins__, 'exec')` and friends (marshalled bytecode is reported, not decompiled: use pycdc for that)
+- computes disguised constants: `chr()` joins, `bytes.fromhex`, base64, string slicing, arithmetic
+- replaces aliases (`x = print`, `__import__('os')`, `globals()['...']`) with the real names
+- removes always-true/false conditions and dead code, straightens `if not x: pass / else:` blocks
+- turns lambdas into `def`s or inlines them
+- renames scrambled names from how they are used (`key`, `check`, `encrypt`, `xor_data`, `EXPECTED`, `Cipher`...)
+- adds comments where it hashes, encrypts, XORs, seeds a random generator, runs shell commands or opens sockets
+
+For **C/C++** it works on tokens: expands obfuscating macros (keyword aliases, token pasting), decodes `\x` strings and character codes, folds constant arithmetic like `(0x6d^0x61)`, straightens inverted ifs, renames identifiers (`tea_encrypt`, `crc32`, `rc4_init`, `check`, `key`, `buf`, `i`/`j`...), marks well-known constants (TEA delta, MD5/SHA/CRC-32/FNV, AES S-box), and formats the result with `clang-format` when it's installed.
+
+Both try every constant byte array against every string and small integer key with XOR, so the typical `input[i] ^ KEY[i % n] != EXPECTED[i]` checker prints the flag directly. Names are guesses: the code keeps working, but read the rename table if something looks off. Use `--rename-all` to also rename short names like `a` or `x1`.
 
 ## Auto-update
 
@@ -105,11 +139,18 @@ cargo build --release   # target/release/flagscan
 
 Pure Rust apart from the TLS crypto, so it builds on Linux, macOS and Windows with a normal Rust toolchain.
 
-`tests/make_fixtures.py` generates layered challenges hiding 46 flags (needs `pillow py7zr zstandard qrcode` and the `zip` command). CI runs the scanner over them and fails if any flag is missed.
+`tests/make_fixtures.py` generates layered challenges hiding 48 flags (needs `pillow py7zr zstandard qrcode` and the `zip` command). CI runs the scanner over them and fails if any flag is missed.
 
 ```sh
 python3 tests/make_fixtures.py target/fixtures/files
 ./target/release/flagscan scan target/fixtures/files
+```
+
+`tests/deobf/` obfuscates clean Python and C programs in several ways, runs `flagscan deobf` on them, and requires the cleaned code to behave exactly like the original (C is compiled with gcc), with no scrambled names or `exec` layers left:
+
+```sh
+python3 tests/deobf/check_py.py target/release/flagscan
+python3 tests/deobf/check_c.py target/release/flagscan
 ```
 
 The parsers are fuzzed with `cargo-fuzz` (the `fuzz/` crate):

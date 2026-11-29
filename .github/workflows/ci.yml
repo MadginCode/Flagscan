@@ -24,3 +24,8 @@ jobs:
           if [ -n "$missing" ]; then echo "missing flags:"; echo "$missing"; exit 1; fi
       - name: Built-in examples self-test
         run: ./target/release/flagscan examples --scan
+      - name: Deobfuscator round-trip (obfuscate, clean, require identical behaviour)
+        run: |
+          python3 tests/deobf/check_py.py ./target/release/flagscan
+          python3 tests/deobf/check_c.py ./target/release/flagscan
+          FLAGSCAN_NO_CLANG_FORMAT=1 python3 tests/deobf/check_c.py ./target/release/flagscan

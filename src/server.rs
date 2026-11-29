@@ -89,6 +89,7 @@ pub async fn serve(opts: ServeOpts) -> anyhow::Result<()> {
         .route("/api/examples/view", get(examples_view))
         .route("/api/tools/planes", post(tool_planes).layer(DefaultBodyLimit::disable()))
         .route("/api/tools/repair", post(tool_repair).layer(DefaultBodyLimit::disable()))
+        .route("/api/tools/deobf", post(tool_deobf).layer(DefaultBodyLimit::max(8 << 20)))
         .route("/api/tools/spectrogram", post(tool_spectrogram).layer(DefaultBodyLimit::disable()))
         .route("/api/update", get(update_status).post(update_apply))
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -446,6 +447,51 @@ async fn tool_repair(mut mp: Multipart) -> Response {
             .into_response()
         }
         Ok(Err(e)) => err(StatusCode::BAD_REQUEST, e),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct DeobfReq {
+    code: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    lang: Option<String>,
+    #[serde(default)]
+    rename_all: bool,
+}
+
+/// Clean obfuscated Python/C: JSON `{code, name?, lang? ("python"|"c"|"auto"), rename_all?}`.
+async fn tool_deobf(State(st): S, Json(req): Json<DeobfReq>) -> Response {
+    use crate::engine::deobf;
+    let lang = match req.lang.as_deref().filter(|l| !l.is_empty() && *l != "auto") {
+        Some(l) => match deobf::Lang::parse(l) {
+            Some(l) => l,
+            None => return err(StatusCode::BAD_REQUEST, format!("unknown language {l:?}")),
+        },
+        None => deobf::detect(req.name.as_deref(), &req.code),
+    };
+    let cfg = st.config.lock().unwrap().clone();
+    let code = req.code;
+    let result = tokio::task::spawn_blocking(move || {
+        let r = deobf::deobfuscate(&code, lang, req.rename_all)?;
+        let mut flags: Vec<String> = match FlagMatcher::new(&cfg) {
+            Ok(m) => [code.as_bytes(), r.code.as_bytes(), r.behaviour.join("\n").as_bytes()].iter().flat_map(|b| m.find_all(b)).map(|x| x.1).collect(),
+            Err(_) => vec![],
+        };
+        flags.sort();
+        flags.dedup();
+        Ok::<_, String>((r, flags))
+    })
+    .await;
+    match result {
+        Ok(Ok((r, flags))) => {
+            let mut v = serde_json::to_value(&r).unwrap_or_default();
+            v["flags"] = serde_json::json!(flags);
+            Json(v).into_response()
+        }
+        Ok(Err(e)) => err(StatusCode::UNPROCESSABLE_ENTITY, e),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
 }

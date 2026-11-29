@@ -1,5 +1,5 @@
 //! Text encodings found anywhere inside a blob: base64/32/58/85, hex (several styles), binary,
-//! decimal bytes, URL / HTML escapes, Morse, and UTF-16 strings.
+//! decimal bytes, Hamming-coded bits, URL / HTML escapes, Morse, and UTF-16 strings.
 
 use super::{Child, Origin, util};
 use base64::Engine;
@@ -32,6 +32,7 @@ re!(UUE, r"(?s)begin[ \t]+[0-7]{3}[ \t]+\S.*?\nend");
 re!(QP, r"=[0-9A-F]{2}");
 re!(BACON, r"(?i)(?:[ab]{5}[^a-z]*){4,}");
 re!(BF, r"[-+<>.,\[\]]{20,}");
+re!(BITRUN, r"[01](?:[ \t\r\n,]{0,3}[01]){55,}");
 re!(OOK, r"(?:Ook[.?!][ \t]*){6,}");
 
 const MAX_RUNS: usize = 200;
@@ -140,6 +141,14 @@ pub fn expand(data: &[u8], kids: &mut Vec<Child>) {
         for m in BF.find_iter(data).take(MAX_RUNS) {
             if let Some(d) = brainfuck(m.as_bytes()) {
                 push(kids, format!("brainfuck@0x{:x}", m.start()), d);
+            }
+        }
+        // Hamming-coded bit strings (7,4 / 15,11 / 31,26, plain or extended), errors corrected.
+        for m in BITRUN.find_iter(data).take(32) {
+            if m.len() <= 400_000 {
+                for (label, d) in super::hamming::candidates(m.as_bytes()) {
+                    push(kids, format!("{label}@0x{:x}", m.start()), d);
+                }
             }
         }
         for m in OOK.find_iter(data).take(MAX_RUNS) {

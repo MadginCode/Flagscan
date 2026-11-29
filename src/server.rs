@@ -88,6 +88,7 @@ pub async fn serve(opts: ServeOpts) -> anyhow::Result<()> {
         .route("/api/examples/scan", post(examples_scan))
         .route("/api/examples/view", get(examples_view))
         .route("/api/tools/planes", post(tool_planes).layer(DefaultBodyLimit::disable()))
+        .route("/api/tools/repair", post(tool_repair).layer(DefaultBodyLimit::disable()))
         .route("/api/tools/spectrogram", post(tool_spectrogram).layer(DefaultBodyLimit::disable()))
         .route("/api/update", get(update_status).post(update_apply))
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -403,6 +404,50 @@ fn png_or_raw(data: Vec<u8>) -> Response {
     let ct = if data.starts_with(b"\x89PNG") { "image/png" } else { "application/octet-stream" };
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(ct));
     (h, Body::from(data)).into_response()
+}
+
+/// Rebuild a damaged file: multipart fields `broken` (file), `template` (optional file),
+/// `mode` (auto / replace / insert) and `header_bytes` (optional number).
+async fn tool_repair(mut mp: Multipart) -> Response {
+    use crate::engine::{repair, util};
+    let (mut broken, mut template, mut name) = (None, None, String::from("file"));
+    let (mut mode, mut header_bytes) = (repair::Mode::Auto, None);
+    while let Ok(Some(field)) = mp.next_field().await {
+        match field.name().unwrap_or("") {
+            "broken" => {
+                if let Some(n) = field.file_name() {
+                    name = n.to_string();
+                }
+                broken = field.bytes().await.ok().map(|b| b.to_vec());
+            }
+            "template" => template = field.bytes().await.ok().map(|b| b.to_vec()).filter(|b| !b.is_empty()),
+            "mode" => match field.text().await.unwrap_or_default().parse() {
+                Ok(m) => mode = m,
+                Err(e) => return err(StatusCode::BAD_REQUEST, e),
+            },
+            "header_bytes" => header_bytes = field.text().await.ok().and_then(|t| t.trim().parse().ok()),
+            _ => {}
+        }
+    }
+    let Some(broken) = broken else { return err(StatusCode::BAD_REQUEST, "no broken file uploaded") };
+    let result = tokio::task::spawn_blocking(move || repair::repair(&broken, template.as_deref(), mode, header_bytes)).await;
+    match result {
+        Ok(Ok(r)) => {
+            use base64::Engine;
+            let stem = name.rsplit_once('.').map(|(s, _)| s).unwrap_or(&name);
+            let out = format!("{}.repaired.{}", util::sanitize_name(stem, b"").trim_end_matches(".bin"), util::ext_for(&r.kind));
+            Json(serde_json::json!({
+                "steps": r.steps,
+                "kind": r.kind,
+                "name": out,
+                "size": r.data.len(),
+                "data": base64::engine::general_purpose::STANDARD.encode(&r.data),
+            }))
+            .into_response()
+        }
+        Ok(Err(e)) => err(StatusCode::BAD_REQUEST, e),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
 }
 
 async fn first_upload(mp: &mut Multipart) -> Option<Vec<u8>> {

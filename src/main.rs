@@ -71,6 +71,26 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Rebuild a file with a missing or damaged header, cloning it from a good file of the same type
+    Repair {
+        /// The damaged file
+        broken: PathBuf,
+        /// A good file of the same type to copy the header from (optional for PDFs)
+        #[arg(short, long)]
+        template: Option<PathBuf>,
+        /// Where to write the result (default: next to the input, named *.repaired.<ext>)
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// For non-PDF files: auto, replace (header bytes are damaged) or insert (header bytes were removed)
+        #[arg(long, default_value = "auto")]
+        mode: String,
+        /// For non-PDF files: number of header bytes to copy from the template (normally detected)
+        #[arg(long)]
+        header_bytes: Option<usize>,
+        /// Scan the rebuilt file for flags afterwards
+        #[arg(long)]
+        scan: bool,
+    },
     /// Unpack the built-in example challenges, or scan them as a self-test (--scan)
     Examples {
         /// Folder to write the examples into
@@ -97,7 +117,15 @@ enum Cmd {
     ConfigPath,
 }
 
-fn main() -> anyhow::Result<()> {
+fn main() {
+    // Print errors as one readable line (no debug backtrace), and exit non-zero.
+    if let Err(e) = run() {
+        eprintln!("error: {e:#}");
+        std::process::exit(1);
+    }
+}
+
+fn run() -> anyhow::Result<()> {
     let cli = Cli::parse();
     match cli.cmd.unwrap_or(Cmd::Serve { port: 7878, bind: "127.0.0.1".into(), no_open: false, no_update_check: false }) {
         Cmd::Serve { port, bind, no_open, no_update_check } => {
@@ -164,6 +192,35 @@ fn main() -> anyhow::Result<()> {
             }
             Ok(())
         }
+        Cmd::Repair { broken, template, out, mode, header_bytes, scan } => {
+            use flagscan::engine::{repair, util};
+            let data = std::fs::read(&broken).map_err(|e| anyhow::anyhow!("{}: {e}", broken.display()))?;
+            let tdata = match &template {
+                Some(t) => Some(std::fs::read(t).map_err(|e| anyhow::anyhow!("{}: {e}", t.display()))?),
+                None => None,
+            };
+            let mode: repair::Mode = mode.parse().map_err(anyhow::Error::msg)?;
+            let r = repair::repair(&data, tdata.as_deref(), mode, header_bytes).map_err(anyhow::Error::msg)?;
+            for s in &r.steps {
+                println!("- {s}");
+            }
+            let out = out.unwrap_or_else(|| {
+                let stem = broken.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+                broken.with_file_name(format!("{stem}.repaired.{}", util::ext_for(&r.kind)))
+            });
+            std::fs::write(&out, &r.data)?;
+            println!("\nWrote {} ({}, {} bytes)", out.display(), r.kind, r.data.len());
+            if scan {
+                let res = engine::scan_blocking(&ScanConfig::load(), std::slice::from_ref(&out), None)?;
+                if res.findings.is_empty() {
+                    println!("no flags found in the rebuilt file");
+                }
+                for f in &res.findings {
+                    println!("{}  [{}]", f.flag, f.chains[0].join(" -> "));
+                }
+            }
+            Ok(())
+        }
         Cmd::Examples { out, scan } => {
             use flagscan::engine::examples;
             let m = examples::manifest();
@@ -182,7 +239,7 @@ fn main() -> anyhow::Result<()> {
             let tmp = tempfile::tempdir()?;
             let dir = if out.as_os_str() == "flagscan-examples" { tmp.path().to_path_buf() } else { out.clone() };
             examples::extract(&dir)?;
-            let res = engine::scan_blocking(&examples::config(&dir), &[dir.clone()], None)?;
+            let res = engine::scan_blocking(&examples::config(&dir), std::slice::from_ref(&dir), None)?;
             let results = examples::check(&res);
             let found = results.iter().filter(|(_, ok)| *ok).count();
             for (e, ok) in &results {
@@ -222,15 +279,14 @@ fn main() -> anyhow::Result<()> {
                         }
                     }
                 }
-                if !fresh.is_empty() {
-                    if let Ok(res) = engine::scan_blocking(&cfg, &fresh, None) {
+                if !fresh.is_empty()
+                    && let Ok(res) = engine::scan_blocking(&cfg, &fresh, None) {
                         for f in &res.findings {
                             if flags_shown.insert(f.flag.clone()) {
                                 println!("{}  [{}]", f.flag, f.chains[0].join(" -> "));
                             }
                         }
                     }
-                }
                 std::thread::sleep(std::time::Duration::from_secs(interval.max(1)));
             }
         }

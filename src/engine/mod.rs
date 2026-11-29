@@ -11,6 +11,7 @@ pub mod containers;
 pub mod encodings;
 pub mod formats;
 pub mod hamming;
+pub mod pdftext;
 pub mod stego;
 pub mod examples;
 pub mod http;

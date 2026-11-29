@@ -18,7 +18,7 @@ flagscan update                # install the latest release
 
 ## Try it on the built-in examples
 
-flagscan ships with 50 small challenges, one per technique (base64 chains, XOR, LSB, QR codes, pcaps, Office macros, and so on), so you can see what it does before using it on a real CTF.
+flagscan ships with 52 small challenges, one per technique (base64 chains, XOR, LSB, QR codes, pcaps, Office macros, and so on), so you can see what it does before using it on a real CTF.
 
 - **Web UI**: click **Try the built-in examples**. A checklist shows each technique and whether it was solved; the visual ones (a flag drawn into a bit plane or a spectrogram) open straight in the Stego tools.
 - **Terminal**:
@@ -39,13 +39,15 @@ Every derived blob is scanned again, so these chain in any order up to the depth
 | --- | --- |
 | Encodings | base64, base64url, base32, base45, base58, base62, base91, ascii85, hex (plain, `de:ad`, `\x41`, `0x41`), binary, Hamming codes (below), decimal, octal, URL, HTML entities, quoted-printable, uuencode, Morse, Bacon, Brainfuck, Ook, UTF-16 LE/BE strings |
 | Archives | zip (with password guessing + wordlist), tar, 7z (with password guessing + wordlist), gzip, zlib, bzip2, xz, lzma, zstd |
-| Metadata | EXIF; PNG text chunks, unknown chunks, data after IEND, IHDR CRC mismatch (brute-forces the real width/height and gives you the repaired image), pixel data taller than the header; JPEG comments and data after EOI; PDF streams (FlateDecode, LZW, ASCIIHex, ASCII85, RunLength filters); OLE / compound files with VBA macro source (MS-OVBA decompressed); pcap/pcapng TCP/UDP/ICMP flows with HTTP file extraction (chunked + gzip/deflate bodies, multipart uploads) and FTP transfer hints, DNS query names (and joined first labels for exfil), USB keyboard keystrokes; repaired PNG/JPEG signatures |
+| Metadata | EXIF; PNG text chunks, unknown chunks, data after IEND, IHDR CRC mismatch (brute-forces the real width/height and gives you the repaired image), pixel data taller than the header; JPEG comments and data after EOI; PDF streams (FlateDecode, LZW, ASCIIHex, ASCII85, RunLength filters) and page text, with fonts mapped through their ToUnicode tables (Word and LibreOffice store text as glyph numbers) and kerned pieces joined; OLE / compound files with VBA macro source (MS-OVBA decompressed); pcap/pcapng TCP/UDP/ICMP flows with HTTP file extraction (chunked + gzip/deflate bodies, multipart uploads) and FTP transfer hints, DNS query names (and joined first labels for exfil), USB keyboard keystrokes; repaired PNG/JPEG signatures |
 | QR / barcodes | QR, Data Matrix, Aztec, PDF417 and common 1D barcodes, decoded from any image (including carved, repaired, or LSB-extracted images) |
 | Embedded files | binwalk-style carving by magic bytes |
 | LSB stego | zsteg-style bit planes for PNG/BMP/GIF/TIFF/WebP (R, G, B, A, RGB, BGR, RGBA; 1 and 2 bits; both bit orders; row and column order) and WAV samples |
 | Ciphers | single-byte and short repeating-key XOR, Caesar (any shift), ROT13, ROT47, Atbash, and Vigenere, all recovered by known plaintext on your flag prefix (fast on big files); whole files XORed to hide a PNG/zip/PDF header; reversed data |
 
 **Hamming codes:** a long run of 0s and 1s is also tried as Hamming(7,4), (15,11) and (31,26), and as the extended SECDED versions (8,4), (16,11) and (32,26). Parity bits can sit at the power-of-two positions, before the data, or after it. Single flipped bits are corrected, and the finding tells you which variant and how many bits were fixed. Spaces or line breaks between groups are fine; groups of a consistent size (say 7) narrow the search to that block size.
+
+Binary files are tried too, for challenges that hand you a whole file stored as Hamming codewords: as one packed bit stream (either bit order), or one codeword per byte, per 16-bit word or per 32-bit word (either byte order, spare bit at the top or bottom). Only the first few blocks are decoded unless they come out as a known file type or readable text, so this costs almost nothing on ordinary files. The decoded file is then scanned like any other.
 
 To scan a string you were given instead of a file, use `--text`:
 
@@ -145,7 +147,7 @@ cargo build --release   # target/release/flagscan
 
 Pure Rust apart from the TLS crypto, so it builds on Linux, macOS and Windows with a normal Rust toolchain.
 
-`tests/make_fixtures.py` generates layered challenges hiding 48 flags (needs `pillow py7zr zstandard qrcode` and the `zip` command). CI runs the scanner over them and fails if any flag is missed.
+`tests/make_fixtures.py` generates layered challenges hiding 50 flags (needs `pillow py7zr zstandard qrcode` and the `zip` command). CI runs the scanner over them and fails if any flag is missed.
 
 ```sh
 python3 tests/make_fixtures.py target/fixtures/files

@@ -61,6 +61,8 @@ TECHNIQUES = {
     "47_macro.doc": "VBA macro in an Office (OLE) document",
     "48_headerless.pdf.txt": "PDF saved with no header (try: flagscan repair); its LZW stream holds the flag",
     "49_hamming.txt": "Hamming(7,4) code in 7-bit groups, with flipped bits that get corrected",
+    "51_hamming_words.bin": "A file stored as Hamming(15,11) codewords, one per 16-bit word, a bit flipped in every block",
+    "52_cid_font.pdf": "PDF whose text is glyph numbers (Word/LibreOffice style), mapped back through the font's ToUnicode table",
     "50_hamming_secded.txt": "Extended Hamming(16,11), data bits first, one bit error in every other block",
     "deep/nested/dir/31_reverse_b64.txt": "Reversed base64, nested in subfolders",
     "visual/plane.png": "Flag drawn into blue bit 0: open it in Stego tools > bit planes",

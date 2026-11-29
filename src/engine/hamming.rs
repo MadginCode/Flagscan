@@ -375,7 +375,7 @@ mod tests {
         for (i, cw) in bits.chunks(15).enumerate() {
             let mut w: u16 = cw.iter().fold(0, |a, &b| (a << 1) | b as u16);
             w ^= 1 << (i % 15);
-            w |= ((i as u16 * 7919) & 1) << 15;
+            w |= ((i as u16).wrapping_mul(7919) & 1) << 15;
             file.extend(w.to_be_bytes());
         }
         let c = binary_candidates(&file);

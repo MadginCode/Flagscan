@@ -39,6 +39,9 @@ header h1 span { display: inline-block; background: var(--tag); color: var(--tag
 header .ver { color: var(--steel); font-size: 13px; }
 #update { margin-left: auto; font-size: 14px; }
 #update button { margin-left: 8px; }
+#update .err { display: inline-block; max-width: 60ch; vertical-align: middle; font-size: 13px; }
+#update details { display: inline; }
+#update summary { cursor: pointer; display: inline; }
 main { display: grid; grid-template-columns: 340px 1fr; min-height: calc(100vh - 60px); }
 aside { border-right: 1px solid var(--line); padding: 20px 22px; background: var(--panel); }
 aside h2 { font-size: 15px; margin: 22px 0 8px; font-weight: 650; }
@@ -699,31 +702,58 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
   $('#arts').hidden = b.dataset.tab !== 'arts';
 });
 
+let updating = false;
 async function checkUpdate(refresh) {
+  if (updating) return;
+  const box = $('#update');
+  if (refresh) box.textContent = 'Checking for updates…';
   try {
     const r = await api('/api/update' + (refresh ? '?refresh=1' : ''));
     const u = await r.json();
     if (u.available) {
-      $('#update').innerHTML = `Version ${esc(u.latest)} is available.<button class="btn" id="doUpdate">Update and restart</button>`;
+      box.innerHTML = `Version ${esc(u.latest)} is available.<button class="btn" id="doUpdate">Update and restart</button>`;
       $('#doUpdate').onclick = applyUpdate;
-    } else if (!u.latest && !u.error) {
-      setTimeout(() => checkUpdate(false), 3000);
+    } else if (u.error) {
+      box.innerHTML = `<details><summary class="err">Couldn't check for updates</summary> <span class="err">${esc(u.error)}</span></details><button class="btn ghost" id="recheck">Try again</button>`;
+      $('#recheck').onclick = () => checkUpdate(true);
+    } else if (!u.latest) {
+      setTimeout(() => checkUpdate(false), 3000); // startup check still running
+    } else {
+      box.innerHTML = `${refresh ? 'Up to date.' : ''}<button class="btn ghost" id="recheck">Check for updates</button>`;
+      $('#recheck').onclick = () => checkUpdate(true);
     }
-  } catch {}
+  } catch (e) {
+    box.innerHTML = `<span class="err">Couldn't check for updates: ${esc(String(e))}</span>`;
+  }
 }
 async function applyUpdate() {
+  updating = true;
   $('#update').textContent = 'Downloading update…';
-  const r = await api('/api/update', { method: 'POST' });
-  const j = await r.json();
-  if (!r.ok) { $('#update').innerHTML = `<span class="err">Update failed: ${esc(j.error)}</span>`; return; }
-  if (!j.updated) { $('#update').textContent = 'Already up to date.'; return; }
+  let j, r;
+  try {
+    r = await api('/api/update', { method: 'POST' });
+    j = await r.json();
+  } catch (e) {
+    updating = false;
+    $('#update').innerHTML = `<span class="err">Update failed: ${esc(String(e))}</span>`;
+    return;
+  }
+  if (!r.ok) {
+    updating = false;
+    $('#update').innerHTML = `<details><summary class="err">Update failed</summary> <span class="err">${esc(j.error)}</span></details><button class="btn ghost" id="recheck">Try again</button>`;
+    $('#recheck').onclick = applyUpdate;
+    return;
+  }
+  if (!j.updated) { updating = false; $('#update').textContent = 'Already up to date.'; return; }
   $('#update').textContent = `Updated to ${j.version}. Restarting…`;
   const wait = async () => {
-    try { const r = await fetch('/api/config'); if (r.ok) return location.reload(); } catch {}
+    try { const r = await fetch('/api/config', { cache: 'no-store' }); if (r.ok) return location.reload(); } catch {}
     setTimeout(wait, 700);
   };
   setTimeout(wait, 1500);
 }
+// A page left open keeps checking, so new releases show up without a reload.
+setInterval(() => checkUpdate(false), 30 * 60 * 1000);
 
 (async () => {
   const r = await api('/api/config');

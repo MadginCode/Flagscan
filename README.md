@@ -107,9 +107,15 @@ Both try every constant byte array against every string and small integer key wi
 
 ## Auto-update
 
-On startup the app checks the latest GitHub release of `MadginCode/Flagscan`. If it is newer, the web UI shows "Update and restart": it downloads the build for your platform, verifies the SHA-256 digest GitHub publishes for the asset, replaces the binary and restarts in place. `flagscan update` does the same from a terminal; `--no-update-check` turns the check off.
+The app checks the latest GitHub release of `MadginCode/Flagscan` at startup and again every few hours while it runs; the web UI also rechecks when the page has been open a while, and has a **Check for updates** button. If a newer version exists, **Update and restart** downloads the build for your platform, verifies its SHA-256, replaces the binary and restarts in place. `flagscan update` does the same from a terminal; `--no-update-check` turns the automatic check off.
 
-The check uses your operating system's certificate store, so it works behind TLS-inspecting corporate proxies. For a private repo, export `GITHUB_TOKEN` (or `GH_TOKEN`).
+The GitHub API allows only 60 requests an hour per IP without a token, which a shared office or campus network can use up. When the API fails, flagscan reads the latest version from github.com directly and downloads the release archive from its public URL, checked against the release's `SHA256SUMS`. Set `FLAGSCAN_UPDATE_NO_API=1` to always use that route.
+
+If the check fails, the web UI says why. The usual fixes:
+
+- **Behind a proxy:** start flagscan with `HTTPS_PROXY=http://proxy:port` set. Certificates come from the operating system's store, so TLS-inspecting corporate proxies work.
+- **Rate-limited or private repo:** export `GITHUB_TOKEN` (or `GH_TOKEN`).
+- **Can't replace the file:** flagscan overwrites its own binary, so keep it in a folder your account can write to.
 
 ### Publishing a release
 

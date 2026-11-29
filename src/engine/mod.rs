@@ -16,6 +16,7 @@ pub mod http;
 pub mod ole;
 pub mod tools;
 pub mod qr;
+pub mod deobf;
 pub mod repair;
 pub mod report;
 pub mod util;

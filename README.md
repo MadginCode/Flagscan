@@ -71,6 +71,31 @@ In the web UI, use **Rebuild a broken file**: drop the broken file and (optional
 
 **Other formats** (PNG, JPEG, GIF, ZIP, 7z, gzip, bzip2, xz, zstd, RAR, ELF, BMP, TIFF, WAV, WebP, OLE, pcap, Ogg): the template's header bytes are copied in. flagscan detects whether the original bytes were overwritten or removed; force it with `--mode replace` or `--mode insert`, or set the header length with `--header-bytes N` for formats it doesn't know.
 
+## Clean up obfuscated Python or C
+
+Reversing challenges often hand you a script with names like `IIlIIllI`, `exec(zlib.decompress(base64...))` layers, lambdas, inverted ifs, or C full of `#define` tricks. flagscan turns it back into readable code:
+
+```sh
+flagscan deobf chall.py                  # clean code on stdout, notes on stderr
+flagscan deobf chall.c -o chall.clean.c --scan
+```
+
+In the web UI, paste or drop the file into **Clean up obfuscated code**.
+
+The input is analysed, never run. For **Python** (needs Python 3.9+ on the PATH, or set `FLAGSCAN_PYTHON`) it works on the syntax tree:
+
+- unwraps `exec`/`eval` layers built from base64, base32/85, hex, zlib, bz2, lzma, rot13 and string tricks, including `getattr(__builtins__, 'exec')` and friends (marshalled bytecode is reported, not decompiled: use pycdc for that)
+- computes disguised constants: `chr()` joins, `bytes.fromhex`, base64, string slicing, arithmetic
+- replaces aliases (`x = print`, `__import__('os')`, `globals()['...']`) with the real names
+- removes always-true/false conditions and dead code, straightens `if not x: pass / else:` blocks
+- turns lambdas into `def`s or inlines them
+- renames scrambled names from how they are used (`key`, `check`, `encrypt`, `xor_data`, `EXPECTED`, `Cipher`...)
+- adds comments where it hashes, encrypts, XORs, seeds a random generator, runs shell commands or opens sockets
+
+For **C/C++** it works on tokens: expands obfuscating macros (keyword aliases, token pasting), decodes `\x` strings and character codes, folds constant arithmetic like `(0x6d^0x61)`, straightens inverted ifs, renames identifiers (`tea_encrypt`, `crc32`, `rc4_init`, `check`, `key`, `buf`, `i`/`j`...), marks well-known constants (TEA delta, MD5/SHA/CRC-32/FNV, AES S-box), and formats the result with `clang-format` when it's installed.
+
+Both try every constant byte array against every string and small integer key with XOR, so the typical `input[i] ^ KEY[i % n] != EXPECTED[i]` checker prints the flag directly. Names are guesses: the code keeps working, but read the rename table if something looks off. Use `--rename-all` to also rename short names like `a` or `x1`.
+
 ## Auto-update
 
 On startup the app checks the latest GitHub release of `MadginCode/Flagscan`. If it is newer, the web UI shows "Update and restart": it downloads the build for your platform, verifies the SHA-256 digest GitHub publishes for the asset, replaces the binary and restarts in place. `flagscan update` does the same from a terminal; `--no-update-check` turns the check off.
@@ -110,6 +135,13 @@ Pure Rust apart from the TLS crypto, so it builds on Linux, macOS and Windows wi
 ```sh
 python3 tests/make_fixtures.py target/fixtures/files
 ./target/release/flagscan scan target/fixtures/files
+```
+
+`tests/deobf/` obfuscates clean Python and C programs in several ways, runs `flagscan deobf` on them, and requires the cleaned code to behave exactly like the original (C is compiled with gcc), with no scrambled names or `exec` layers left:
+
+```sh
+python3 tests/deobf/check_py.py target/release/flagscan
+python3 tests/deobf/check_c.py target/release/flagscan
 ```
 
 The parsers are fuzzed with `cargo-fuzz` (the `fuzz/` crate):

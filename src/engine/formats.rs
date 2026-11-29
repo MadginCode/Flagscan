@@ -278,6 +278,10 @@ fn pdf(d: &[u8], kids: &mut Vec<Child>, notes: &mut Vec<String>) {
             break;
         }
     }
+    // Page text with fonts mapped through their ToUnicode CMaps and kerned pieces joined.
+    if let Some(t) = super::pdftext::extract(d) {
+        kids.push(text_child("PDF text", t.into_bytes()));
+    }
     for (needle, msg) in [(&b"/EmbeddedFile"[..], "PDF has embedded files"), (b"/JavaScript", "PDF contains JavaScript"), (b"/JS", "PDF contains JS actions")] {
         if memchr::memmem::find(d, needle).is_some() {
             notes.push(msg.into());
@@ -286,7 +290,7 @@ fn pdf(d: &[u8], kids: &mut Vec<Child>, notes: &mut Vec<String>) {
 }
 
 /// Filter names from a PDF stream dictionary, in application order (abbreviations included).
-fn pdf_filters(dict: &[u8]) -> Vec<String> {
+pub(super) fn pdf_filters(dict: &[u8]) -> Vec<String> {
     let text = String::from_utf8_lossy(dict);
     let Some(i) = text.find("/Filter") else { return vec![] };
     let tail = &text[i + 7..];
@@ -309,7 +313,7 @@ fn pdf_filters(dict: &[u8]) -> Vec<String> {
     out
 }
 
-fn apply_pdf_filters(body: &[u8], filters: &[String]) -> Option<Vec<u8>> {
+pub(super) fn apply_pdf_filters(body: &[u8], filters: &[String]) -> Option<Vec<u8>> {
     if filters.is_empty() {
         // No declared filter: most real streams are still Flate; try it, else keep raw.
         return util::read_limited(flate2::read::ZlibDecoder::new(body), 256 << 20).or_else(|| Some(body.to_vec()));

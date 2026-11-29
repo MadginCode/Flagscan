@@ -184,6 +184,14 @@ pub fn expand(data: &[u8], kids: &mut Vec<Child>) {
         }
     }
 
+    // A binary blob that is itself Hamming-coded data (the coded bits of another file).
+    if !texty && util::sniff(data).is_none() && data.len() <= 64 << 20 {
+        for (label, d) in super::hamming::binary_candidates(data) {
+            let c = Child::new(label, d);
+            kids.push(if util::sniff(&c.data).is_some() { c.artifact() } else { c });
+        }
+    }
+
     // UTF-16 strings (Windows artefacts, memory dumps, registry...).
     for (be, name) in [(false, "utf16le strings"), (true, "utf16be strings")] {
         let s = utf16_strings(data, be);

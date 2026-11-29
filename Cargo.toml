@@ -1,6 +1,6 @@
 [package]
 name = "flagscan"
-version = "0.5.0"
+version = "0.6.0"
 description = "Auto-scan files and folders for CTF flags through chained decoders"
 license = "MIT"
 repository = "https://github.com/MadginCode/Flagscan"
@@ -24,6 +24,7 @@ regex = "1.13.2"
 rustfft = "6.4.1"
 ruzstd = "0.9.1"
 rxing = { version = "0.9.4", default-features = false, features = ["multi_barcode_readers", "qrcode", "datamatrix", "aztec", "pdf417", "oned", "encoding_rs"] }
+self-replace = "1.5.1"
 self_update = { version = "1.3.3", default-features = false, features = ["ureq", "rustls", "native-certs", "github", "archive-tar", "compression-tar-gz", "archive-zip", "compression-zip-deflate", "checksums"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

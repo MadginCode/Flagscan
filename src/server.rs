@@ -33,11 +33,18 @@ struct JobEntry {
 pub struct AppState {
     jobs: Mutex<HashMap<String, JobEntry>>,
     config: Mutex<ScanConfig>,
-    update: Mutex<Option<UpdateInfo>>,
+    /// Last update check and when it ran.
+    update: Mutex<Option<(Instant, UpdateInfo)>>,
+    update_check: bool,
     allowed_hosts: Vec<String>,
 }
 
 type S = State<Arc<AppState>>;
+
+/// How often a running server asks GitHub again on its own.
+const UPDATE_RECHECK: std::time::Duration = std::time::Duration::from_secs(3 * 3600);
+/// A cached answer older than this is refreshed when the page asks.
+const UPDATE_STALE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
 pub struct ServeOpts {
     pub bind: String,
@@ -59,22 +66,34 @@ pub async fn serve(opts: ServeOpts) -> anyhow::Result<()> {
         jobs: Mutex::new(HashMap::new()),
         config: Mutex::new(ScanConfig::load()),
         update: Mutex::new(None),
+        update_check: opts.update_check,
         allowed_hosts,
     });
 
     if opts.update_check {
+        // Check at startup and then every few hours, so a copy left running still notices a
+        // release published after it started.
         let st = state.clone();
-        tokio::task::spawn_blocking(move || {
-            let info = update::check();
-            if info.available {
-                eprintln!("update available: v{} -> v{} (open the web UI or run `flagscan update`)", info.current, info.latest.clone().unwrap_or_default());
+        tokio::spawn(async move {
+            let mut announced = None;
+            loop {
+                let info = tokio::task::spawn_blocking(update::check).await.ok();
+                if let Some(info) = info {
+                    if info.available && announced != info.latest {
+                        eprintln!("update available: v{} -> v{} (open the web UI or run `flagscan update`)", info.current, info.latest.clone().unwrap_or_default());
+                        announced = info.latest.clone();
+                    } else if let Some(e) = &info.error {
+                        eprintln!("update check failed: {e}");
+                    }
+                    *st.update.lock().unwrap() = Some((Instant::now(), info));
+                }
+                tokio::time::sleep(UPDATE_RECHECK).await;
             }
-            *st.update.lock().unwrap() = Some(info);
         });
     }
 
     let app = Router::new()
-        .route("/", get(|| async { Html(INDEX) }))
+        .route("/", get(|| async { ([(header::CACHE_CONTROL, "no-store")], Html(INDEX)) }))
         .route("/api/config", get(get_config).put(put_config))
         .route("/api/scan", post(scan_paths))
         .route("/api/upload", post(upload).layer(DefaultBodyLimit::disable()))
@@ -541,8 +560,13 @@ async fn report(State(st): S, AxPath(id): AxPath<String>, req: Request) -> Respo
 async fn update_status(State(st): S, req: Request) -> Response {
     let refresh = req.uri().query().is_some_and(|q| q.contains("refresh"));
     let cached = st.update.lock().unwrap().clone();
-    if let (Some(info), false) = (cached, refresh) {
-        return Json(info).into_response();
+    match cached {
+        Some((at, info)) if !refresh && at.elapsed() < UPDATE_STALE => return Json(info).into_response(),
+        // Startup check still running and nothing cached: let the page poll again.
+        None if !refresh && st.update_check => {
+            return Json(UpdateInfo { current: update::VERSION.into(), latest: None, available: false, url: None, error: None }).into_response();
+        }
+        _ => {}
     }
     let info = tokio::task::spawn_blocking(update::check).await.unwrap_or_else(|_| UpdateInfo {
         current: update::VERSION.into(),
@@ -551,7 +575,7 @@ async fn update_status(State(st): S, req: Request) -> Response {
         url: None,
         error: Some("update check failed".into()),
     });
-    *st.update.lock().unwrap() = Some(info.clone());
+    *st.update.lock().unwrap() = Some((Instant::now(), info.clone()));
     Json(info).into_response()
 }
 

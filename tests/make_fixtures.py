@@ -374,5 +374,37 @@ for i, b in enumerate(blocks):
         b[i % 16] ^= 1
 w("50_hamming_secded.txt", ("".join("".join(map(str, b)) for b in blocks) + "\n").encode(), F("hamming_secded"))
 
+# --- a file stored as Hamming(15,11) codewords, one per 16-bit word, one error per block ---
+inner = b"Classified memo\n" + F("hamming_binary").encode() + b"\n" + bytes(range(256)) * 4
+words = bytearray()
+for i, cw in enumerate(hamming_encode(inner, r=4)):
+    v = int("".join(map(str, cw)), 2) ^ (1 << (i % 15))
+    v |= (i * 2654435761 >> 7 & 1) << 15
+    words += v.to_bytes(2, "big")
+w("51_hamming_words.bin", bytes(words), F("hamming_binary"))
+
+# --- PDF whose text is glyph numbers mapped by a ToUnicode CMap (Word/LibreOffice style) ---
+def cid_pdf(text):
+    glyphs = {c: i + 1 for i, c in enumerate(dict.fromkeys(text))}
+    cmap = ("/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n1 begincodespacerange <0000> <FFFF> endcodespacerange\n"
+            + "%d beginbfchar\n" % len(glyphs) + "".join("<%04X> <%04X>\n" % (g, ord(c)) for c, g in glyphs.items())
+            + "endbfchar\nendcmap end end\n").encode()
+    codes = "".join("%04X" % glyphs[c] for c in text)
+    half = len(codes) // 2 // 4 * 4
+    content = ("BT /F1 12 Tf 50 700 Td [<%s> -15 <%s>] TJ ET" % (codes[:half], codes[half:])).encode()
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+            b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(zlib.compress(content)) + zlib.compress(content) + b"\nendstream",
+            b"<< /Type /Font /Subtype /Type0 /BaseFont /ABCDEF+Sans /Encoding /Identity-H /ToUnicode 6 0 R >>",
+            b"<< /Length %d /Filter /FlateDecode >>\nstream\n" % len(zlib.compress(cmap)) + zlib.compress(cmap) + b"\nendstream"]
+    out = b"%PDF-1.5\n"
+    offs = []
+    for i, o in enumerate(objs):
+        offs.append(len(out)); out += b"%d 0 obj\n" % (i + 1) + o + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 7\n0000000000 65535 f \n" + b"".join(b"%010d 00000 n \n" % o for o in offs)
+    return out + b"trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % x
+w("52_cid_font.pdf", cid_pdf("Meeting notes. The answer is " + F("glyph_cmap") + " see you"), F("glyph_cmap"))
+
 open(os.path.join(os.path.dirname(OUT.rstrip("/")), "expected.txt"), "w").write("\n".join(expected) + "\n")
 print(len(expected), "flags hidden")

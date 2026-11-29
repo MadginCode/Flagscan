@@ -285,6 +285,18 @@
    "visual": false
   },
   {
+   "file": "51_hamming_words.bin",
+   "technique": "A file stored as Hamming(15,11) codewords, one per 16-bit word, a bit flipped in every block",
+   "flag": "flag{hamming_binary}",
+   "visual": false
+  },
+  {
+   "file": "52_cid_font.pdf",
+   "technique": "PDF whose text is glyph numbers (Word/LibreOffice style), mapped back through the font's ToUnicode table",
+   "flag": "flag{glyph_cmap}",
+   "visual": false
+  },
+  {
    "file": "deep/nested/dir/31_reverse_b64.txt",
    "technique": "Reversed base64, nested in subfolders",
    "flag": "flag{reverse_then_b64}",

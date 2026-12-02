@@ -32,6 +32,8 @@ struct JobEntry {
 
 pub struct AppState {
     jobs: Mutex<HashMap<String, JobEntry>>,
+    busts: Mutex<HashMap<u64, Arc<crate::bust::Job>>>,
+    next_bust: std::sync::atomic::AtomicU64,
     config: Mutex<ScanConfig>,
     /// Last update check and when it ran.
     update: Mutex<Option<(Instant, UpdateInfo)>>,
@@ -64,6 +66,8 @@ pub async fn serve(opts: ServeOpts) -> anyhow::Result<()> {
     }
     let state = Arc::new(AppState {
         jobs: Mutex::new(HashMap::new()),
+        busts: Mutex::new(HashMap::new()),
+        next_bust: std::sync::atomic::AtomicU64::new(1),
         config: Mutex::new(ScanConfig::load()),
         update: Mutex::new(None),
         update_check: opts.update_check,
@@ -97,6 +101,10 @@ pub async fn serve(opts: ServeOpts) -> anyhow::Result<()> {
         .route("/api/config", get(get_config).put(put_config))
         .route("/api/scan", post(scan_paths))
         .route("/api/upload", post(upload).layer(DefaultBodyLimit::disable()))
+        .route("/api/bust", post(bust_start))
+        .route("/api/bust/wordlists", get(bust_wordlists))
+        .route("/api/bust/{id}", get(bust_status))
+        .route("/api/bust/{id}/stop", post(bust_stop))
         .route("/api/jobs/{id}", get(job_status))
         .route("/api/jobs/{id}/cancel", post(job_cancel))
         .route("/api/jobs/{id}/artifacts/{aid}", get(artifact))
@@ -513,6 +521,61 @@ async fn tool_deobf(State(st): S, Json(req): Json<DeobfReq>) -> Response {
         Ok(Err(e)) => err(StatusCode::UNPROCESSABLE_ENTITY, e),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
+}
+
+/// Start a content-discovery run (gobuster-style). Body: bust::Opts as JSON.
+async fn bust_start(State(st): S, Json(opts): Json<crate::bust::Opts>) -> Response {
+    if let Err(e) = crate::bust::normalize_target(&opts).and_then(|_| crate::bust::parse_codes(&opts.status_include)).and_then(|_| crate::bust::parse_codes(&opts.status_exclude)) {
+        return err(StatusCode::BAD_REQUEST, e);
+    }
+    let cfg = st.config.lock().unwrap().clone();
+    let id = st.next_bust.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let job = crate::bust::start(opts, cfg);
+    let mut busts = st.busts.lock().unwrap();
+    // Keep the last few runs only.
+    if busts.len() >= 20
+        && let Some(old) = busts.keys().min().copied()
+        && let Some(j) = busts.remove(&old)
+    {
+        j.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    busts.insert(id, job);
+    Json(serde_json::json!({ "id": id })).into_response()
+}
+
+#[derive(serde::Deserialize)]
+struct FromQ {
+    #[serde(default)]
+    from: usize,
+}
+
+async fn bust_status(State(st): S, AxPath(id): AxPath<u64>, axum::extract::Query(q): axum::extract::Query<FromQ>) -> Response {
+    match st.busts.lock().unwrap().get(&id) {
+        Some(j) => Json(j.progress(q.from)).into_response(),
+        None => err(StatusCode::NOT_FOUND, "no such run"),
+    }
+}
+
+async fn bust_stop(State(st): S, AxPath(id): AxPath<u64>) -> Response {
+    match st.busts.lock().unwrap().get(&id) {
+        Some(j) => {
+            j.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            Json(serde_json::json!({ "ok": true })).into_response()
+        }
+        None => err(StatusCode::NOT_FOUND, "no such run"),
+    }
+}
+
+async fn bust_wordlists() -> Response {
+    let count = |s: &str| s.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')).count();
+    Json(serde_json::json!({
+        "builtin": [
+            { "id": "builtin:common", "name": "Built-in: common web paths", "words": count(crate::bust::COMMON) },
+            { "id": "builtin:subdomains", "name": "Built-in: subdomains", "words": count(crate::bust::SUBDOMAINS) },
+        ],
+        "local": crate::bust::local_wordlists().into_iter().map(|(p, size)| serde_json::json!({ "id": p, "name": p, "bytes": size })).collect::<Vec<_>>(),
+    }))
+    .into_response()
 }
 
 async fn first_upload(mp: &mut Multipart) -> Option<Vec<u8>> {

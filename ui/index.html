@@ -118,6 +118,36 @@ nav.tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: va
 .pasteBox { margin: 10px 0 0; }
 .pasteBox summary { cursor: pointer; color: var(--steel); font-size: 14px; }
 .pasteBox textarea { margin: 8px 0; }
+.bustForm { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 20px; margin-top: 10px; }
+.bustForm label.f { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--steel); }
+.bustForm label.f > * { color: var(--ink); font-size: 14px; }
+.bustForm .wide { grid-column: 1 / -1; }
+.bustForm select { padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+.bustModes { display: flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; width: fit-content; margin-top: 10px; }
+.bustModes button { border: 0; background: transparent; padding: 7px 14px; cursor: pointer; font: inherit; font-size: 14px; color: var(--ink); }
+.bustModes button + button { border-left: 1px solid var(--line); }
+.bustModes button[aria-pressed=true] { background: var(--ink); color: var(--bg); }
+.bustAdv { margin-top: 10px; }
+.bustAdv summary { cursor: pointer; color: var(--steel); font-size: 14px; }
+.bustAdv .bustForm { grid-template-columns: 1fr 1fr 1fr; }
+.bustProgress { display: flex; align-items: center; gap: 12px; margin: 12px 0 4px; font-size: 14px; flex-wrap: wrap; }
+.bustBar { flex: 1; min-width: 160px; height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.bustBar span { display: block; height: 100%; background: var(--focus); width: 0; transition: width .3s; }
+.bustNotes { margin: 6px 0; padding-left: 18px; font-size: 13px; color: var(--steel); }
+.bustTools { display: flex; gap: 8px; align-items: center; margin: 10px 0 6px; flex-wrap: wrap; }
+.bustTools input { max-width: 240px; }
+table.hits { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.hits th { text-align: left; font-weight: 600; color: var(--steel); border-bottom: 1px solid var(--line); padding: 5px 8px; cursor: pointer; user-select: none; white-space: nowrap; }
+table.hits td { padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.hits td.p { font-family: var(--mono); word-break: break-all; }
+table.hits td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.hits tr.hasflag td { background: color-mix(in srgb, var(--tag) 22%, transparent); }
+table.hits a { color: var(--focus); }
+.st { font-family: var(--mono); font-weight: 600; }
+.st.s2 { color: var(--ok); } .st.s3 { color: var(--focus); } .st.s4 { color: #9a6700; } .st.s5 { color: var(--bad); }
+table.hits .fl { font-family: var(--sans); font-size: 11px; font-weight: 600; background: var(--tag); color: var(--tag-ink); padding: 1px 6px; border-radius: 3px; margin-left: 6px; }
+.hitsWrap { max-height: 60vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+@media (max-width: 820px) { .bustForm, .bustAdv .bustForm { grid-template-columns: 1fr; } }
 #deobfIn { min-height: 180px; tab-size: 4; }
 #deobfIn.over { border-color: var(--focus); outline: 2px dashed var(--focus); }
 #deobfOut .flag { margin: 12px 0; }
@@ -250,6 +280,60 @@ nav.tabs button[aria-selected=true] { color: var(--ink); border-bottom-color: va
     <button class="btn" id="deobfBtn" disabled>Clean up</button>
   </div>
   <div id="deobfOut"></div>
+
+  <h2 style="margin-top:34px">Find hidden pages</h2>
+  <p class="hint">Brute-force a web challenge like gobuster: paths and files, a <code>FUZZ</code> parameter, virtual hosts or subdomains. Every page found is scanned for flags, including base64 in headers, comments and downloaded backups. Only point this at targets you're allowed to test.</p>
+  <div class="bustModes" role="group" aria-label="Mode">
+    <button data-mode="dir" aria-pressed="true">Paths and files</button>
+    <button data-mode="fuzz" aria-pressed="false">Fuzz a parameter</button>
+    <button data-mode="vhost" aria-pressed="false">Virtual hosts</button>
+    <button data-mode="dns" aria-pressed="false">Subdomains (DNS)</button>
+  </div>
+  <div class="bustForm">
+    <label class="f wide"><span id="bustTargetLabel">Target URL</span><input type="text" id="bustTarget" spellcheck="false" placeholder="http://10.10.10.5:8080/"></label>
+    <label class="f">Wordlist
+      <select id="bustList"></select>
+    </label>
+    <label class="f" id="bustExtWrap">Extensions to try <input type="text" id="bustExt" placeholder="php, txt, bak, html" spellcheck="false"></label>
+    <input type="file" id="bustListFile" accept=".txt,.lst,text/plain" hidden>
+  </div>
+  <details class="bustAdv">
+    <summary>More options</summary>
+    <div class="bustForm">
+      <label class="f">Show only status codes <input type="text" id="bustInc" placeholder="all" spellcheck="false"></label>
+      <label class="f">Hide status codes <input type="text" id="bustExc" value="404" spellcheck="false"></label>
+      <label class="f">Hide response sizes <input type="text" id="bustLen" placeholder="e.g. 1543, 0" spellcheck="false"></label>
+      <label class="f">Threads <input type="number" id="bustThreads" value="20" min="1" max="200"></label>
+      <label class="f">Recurse into folders <input type="number" id="bustDepth" value="0" min="0" max="5"></label>
+      <label class="f">Delay per thread (ms) <input type="number" id="bustDelay" value="0" min="0"></label>
+      <label class="f">Method <select id="bustMethod"><option>GET</option><option>HEAD</option><option>POST</option><option>PUT</option><option>OPTIONS</option></select></label>
+      <label class="f">Cookies <input type="text" id="bustCookies" placeholder="session=abc; role=user" spellcheck="false"></label>
+      <label class="f">Basic auth <input type="text" id="bustAuth" placeholder="user:password" spellcheck="false"></label>
+      <label class="f wide">Extra headers, one per line <textarea id="bustHeaders" rows="2" placeholder="X-Forwarded-For: 127.0.0.1"></textarea></label>
+      <label class="f">User agent <input type="text" id="bustUA" spellcheck="false" placeholder="flagscan"></label>
+      <label class="f">Timeout (s) <input type="number" id="bustTimeout" value="10" min="1"></label>
+      <div class="wide" style="display:flex;gap:20px;flex-wrap:wrap">
+        <label class="row"><input type="checkbox" id="bustSlash"> Also try with a trailing /</label>
+        <label class="row"><input type="checkbox" id="bustFollow"> Follow redirects</label>
+        <label class="row"><input type="checkbox" id="bustInsecure"> Ignore TLS certificate errors</label>
+        <label class="row"><input type="checkbox" id="bustScan" checked> Scan responses for flags</label>
+        <label class="row" id="bustAppendWrap" hidden><input type="checkbox" id="bustAppend" checked> Append the domain (word.example.com)</label>
+      </div>
+    </div>
+  </details>
+  <div class="repairRow"><span class="hint" id="bustHint"></span><button class="btn" id="bustBtn">Start</button></div>
+  <div id="bustOut" hidden>
+    <div class="bustProgress"><span id="bustCount"></span><div class="bustBar"><span id="bustBarFill"></span></div><span id="bustRate" class="hint" style="margin:0"></span></div>
+    <ul class="bustNotes" id="bustNotes"></ul>
+    <div id="bustFlags"></div>
+    <div class="bustTools">
+      <input type="text" id="bustFilter" placeholder="Filter results" spellcheck="false">
+      <button class="btn ghost" id="bustCopy">Copy as text</button>
+      <button class="btn ghost" id="bustCsv">Download CSV</button>
+      <span class="hint" id="bustShown" style="margin:0"></span>
+    </div>
+    <div class="hitsWrap"><table class="hits"><thead><tr><th data-k="status">Status</th><th data-k="path">Found</th><th data-k="size">Size</th><th data-k="redirect">Redirects to</th><th data-k="title">Title</th></tr></thead><tbody id="bustRows"></tbody></table></div>
+  </div>
 </section>
 </main>
 
@@ -606,6 +690,151 @@ $('#pasteScan').onclick = () => {
   const text = $('#pasteIn').value;
   if (text.trim()) uploadFiles([{ file: new File([text], 'pasted.txt', { type: 'text/plain' }), path: 'pasted.txt' }]);
 };
+
+// ---- web content discovery (gobuster-style) ----
+const bust = { mode: 'dir', id: null, hits: [], sort: null, timer: null, words: '' };
+const BUST_MODES = {
+  dir: { label: 'Target URL', ph: 'http://10.10.10.5:8080/', list: 'builtin:common', hint: 'Tries every word as a path under the URL.' },
+  fuzz: { label: 'URL with FUZZ where the word goes', ph: 'http://10.10.10.5/page.php?file=FUZZ', list: 'builtin:common', hint: 'Replaces FUZZ with each word.' },
+  vhost: { label: 'Target URL', ph: 'http://target.htb/', list: 'builtin:subdomains', hint: 'Sends each word as the Host header; hosts that answer like the default site are hidden.' },
+  dns: { label: 'Domain', ph: 'target.htb', list: 'builtin:subdomains', hint: 'Resolves word.domain for each word with your system DNS.' },
+};
+function setBustMode(m) {
+  bust.mode = m;
+  document.querySelectorAll('.bustModes button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === m));
+  const c = BUST_MODES[m];
+  $('#bustTargetLabel').textContent = c.label;
+  $('#bustTarget').placeholder = c.ph;
+  $('#bustExtWrap').hidden = m !== 'dir';
+  $('#bustAppendWrap').hidden = m !== 'vhost';
+  $('#bustHint').textContent = c.hint;
+  const sel = $('#bustList');
+  if (sel.value.startsWith('builtin:')) sel.value = c.list;
+}
+document.querySelectorAll('.bustModes button').forEach(b => b.onclick = () => setBustMode(b.dataset.mode));
+async function loadBustLists() {
+  const sel = $('#bustList');
+  let j = { builtin: [{ id: 'builtin:common', name: 'Built-in: common web paths' }, { id: 'builtin:subdomains', name: 'Built-in: subdomains' }], local: [] };
+  try { j = await (await api('/api/bust/wordlists')).json(); } catch {}
+  const kb = n => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  sel.innerHTML = j.builtin.map(w => `<option value="${esc(w.id)}">${esc(w.name)}${w.words ? ` (${w.words})` : ''}</option>`).join('')
+    + (j.local.length ? `<optgroup label="On this computer">${j.local.map(w => `<option value="${esc(w.id)}">${esc(w.name.split('/').slice(-2).join('/'))} (${kb(w.bytes)})</option>`).join('')}</optgroup>` : '')
+    + '<option value="upload">Upload a wordlist…</option><option value="path">Type a path…</option>';
+  setBustMode(bust.mode);
+}
+$('#bustList').addEventListener('change', e => {
+  const v = e.target.value;
+  if (v === 'upload') $('#bustListFile').click();
+  if (v === 'path') {
+    const p = prompt('Path to a wordlist on this computer');
+    if (p) { const o = new Option(p, p, true, true); e.target.insertBefore(o, e.target.querySelector('[value=upload]')); }
+    else setBustMode(bust.mode);
+  }
+});
+$('#bustListFile').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  if (!f) return setBustMode(bust.mode);
+  bust.words = await f.text();
+  const sel = $('#bustList');
+  sel.querySelector('[value="uploaded"]')?.remove();
+  const o = new Option(`Uploaded: ${f.name} (${bust.words.split('\n').filter(l => l.trim()).length})`, 'uploaded', true, true);
+  sel.insertBefore(o, sel.querySelector('[value=upload]'));
+});
+const csv = s => s.split(',').map(x => x.trim()).filter(Boolean);
+function bustOpts() {
+  const list = $('#bustList').value;
+  return {
+    mode: bust.mode, target: $('#bustTarget').value.trim(),
+    wordlist: list === 'uploaded' ? '' : list, words: list === 'uploaded' ? bust.words : '',
+    extensions: csv($('#bustExt').value), threads: +$('#bustThreads').value || 20,
+    status_include: $('#bustInc').value, status_exclude: $('#bustExc').value,
+    exclude_lengths: csv($('#bustLen').value).map(Number).filter(n => !isNaN(n)),
+    follow_redirects: $('#bustFollow').checked, add_slash: $('#bustSlash').checked,
+    recursion: +$('#bustDepth').value || 0, method: $('#bustMethod').value,
+    user_agent: $('#bustUA').value, headers: $('#bustHeaders').value.split('\n').filter(l => l.includes(':')),
+    cookies: $('#bustCookies').value, basic_auth: $('#bustAuth').value,
+    insecure: $('#bustInsecure').checked, timeout_secs: +$('#bustTimeout').value || 10,
+    delay_ms: +$('#bustDelay').value || 0, append_domain: $('#bustAppend').checked, scan_bodies: $('#bustScan').checked,
+  };
+}
+function stClass(s) { return 's' + String(s)[0]; }
+function renderBust() {
+  const q = $('#bustFilter').value.toLowerCase();
+  let rows = bust.hits.filter(h => !q || [h.path, h.status, h.title, h.redirect, (h.addrs || []).join(' ')].join(' ').toLowerCase().includes(q));
+  if (bust.sort) {
+    const { k, dir } = bust.sort;
+    rows = [...rows].sort((a, b) => (a[k] ?? '') < (b[k] ?? '') ? -dir : (a[k] ?? '') > (b[k] ?? '') ? dir : 0);
+  }
+  const dns = bust.mode === 'dns';
+  document.querySelector('table.hits thead tr').innerHTML = dns
+    ? '<th data-k="path">Name</th><th>Addresses</th>'
+    : '<th data-k="status">Status</th><th data-k="path">Found</th><th data-k="size">Size</th><th data-k="redirect">Redirects to</th><th data-k="title">Title</th>';
+  document.querySelectorAll('table.hits th[data-k]').forEach(th => th.onclick = () => {
+    bust.sort = { k: th.dataset.k, dir: bust.sort?.k === th.dataset.k ? -bust.sort.dir : 1 }; renderBust();
+  });
+  $('#bustRows').innerHTML = rows.map(h => dns
+    ? `<tr><td class="p">${esc(h.path)}</td><td class="p">${esc(h.addrs.join(', '))}</td></tr>`
+    : `<tr class="${h.flags.length ? 'hasflag' : ''}"><td><span class="st ${stClass(h.status)}">${h.status}</span></td>
+       <td class="p"><a href="${esc(h.url)}" target="_blank" rel="noopener noreferrer">${esc(h.path)}</a>${h.flags.length ? ` <span class="fl" title="${esc(h.flags.join(' '))}">flag</span>` : ''}</td>
+       <td class="n">${h.size.toLocaleString()}</td><td class="p">${esc(h.redirect || '')}</td><td>${esc(h.title || '')}</td></tr>`).join('');
+  $('#bustShown').textContent = q ? `${rows.length} of ${bust.hits.length} shown` : `${bust.hits.length} found`;
+}
+$('#bustFilter').addEventListener('input', renderBust);
+function bustText() {
+  return bust.hits.map(h => bust.mode === 'dns' ? `${h.path}\t${h.addrs.join(', ')}` :
+    `${h.path.padEnd(40)} (Status: ${h.status}) [Size: ${h.size}]${h.redirect ? ` [--> ${h.redirect}]` : ''}${h.flags.length ? '  FLAG: ' + h.flags.join(' ') : ''}`).join('\n');
+}
+$('#bustCopy').onclick = e => { navigator.clipboard.writeText(bustText()); e.target.textContent = 'Copied'; setTimeout(() => e.target.textContent = 'Copy as text', 1500); };
+$('#bustCsv').onclick = () => {
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [['status', 'path', 'url', 'size', 'redirect', 'title', 'addresses', 'flags'].join(',')]
+    .concat(bust.hits.map(h => [h.status, h.path, h.url, h.size, h.redirect, h.title, (h.addrs || []).join(' '), h.flags.join(' ')].map(q).join(',')));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
+  a.download = 'flagscan-bust.csv'; a.click();
+};
+async function pollBust() {
+  if (bust.id == null) return;
+  let p;
+  try { p = await (await api(`/api/bust/${bust.id}?from=${bust.hits.length}`)).json(); } catch { bust.timer = setTimeout(pollBust, 1500); return; }
+  bust.hits.push(...p.hits);
+  const pct = p.total ? Math.min(100, p.done / p.total * 100) : 0;
+  $('#bustBarFill').style.width = pct + '%';
+  $('#bustCount').textContent = `${p.done.toLocaleString()} of ${p.total.toLocaleString()} tried`;
+  $('#bustRate').innerHTML = `${Math.round(p.rate)}/s · ${(p.elapsed_ms / 1000).toFixed(0)} s`
+    + (p.errors ? ` · <span class="err" title="${esc(p.last_error || '')}">${p.errors} errors</span>` : '');
+  $('#bustNotes').innerHTML = p.notes.map(n => `<li>${esc(n)}</li>`).join('') + (p.fatal ? `<li class="err">${esc(p.fatal)}</li>` : '')
+    + (p.errors && p.last_error ? `<li class="err">Last error: ${esc(p.last_error)}</li>` : '');
+  $('#bustFlags').innerHTML = p.flags.map(([f, url]) => `<div class="flag" style="margin:8px 0"><div class="val"><code>${esc(f)}</code><button class="copy" data-copy="${esc(f)}">Copy</button><span class="hint" style="margin:0">${esc(url)}</span></div></div>`).join('');
+  $('#bustFlags').querySelectorAll('[data-copy]').forEach(b => b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy); b.textContent = 'Copied'; });
+  renderBust();
+  if (p.finished) {
+    $('#bustBtn').textContent = 'Start'; $('#bustBtn').disabled = false;
+    $('#bustCount').textContent = p.fatal ? 'Failed' : `Done: ${p.done.toLocaleString()} tried`;
+    if (!p.fatal) $('#bustBarFill').style.width = '100%';
+    bust.id = null;
+    return;
+  }
+  bust.timer = setTimeout(pollBust, 700);
+}
+$('#bustBtn').onclick = async () => {
+  if (bust.id != null) {
+    $('#bustBtn').disabled = true;
+    await api(`/api/bust/${bust.id}/stop`, { method: 'POST' });
+    return;
+  }
+  const r = await api('/api/bust', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(bustOpts()) });
+  const j = await r.json();
+  $('#bustOut').hidden = false;
+  if (!r.ok) { $('#bustNotes').innerHTML = `<li class="err">${esc(j.error)}</li>`; return; }
+  clearTimeout(bust.timer);
+  Object.assign(bust, { id: j.id, hits: [], sort: null });
+  $('#bustFlags').innerHTML = ''; $('#bustRows').innerHTML = ''; $('#bustBarFill').style.width = '0';
+  $('#bustBtn').textContent = 'Stop';
+  pollBust();
+};
+$('#bustTarget').addEventListener('keydown', e => { if (e.key === 'Enter') $('#bustBtn').click(); });
+loadBustLists();
 
 // ---- deobfuscator ----
 let deobfName = null;

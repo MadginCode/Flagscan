@@ -107,6 +107,26 @@ For **C/C++** it works on tokens: expands obfuscating macros (keyword aliases, t
 
 Both try every constant byte array against every string and small integer key with XOR, so the typical `input[i] ^ KEY[i % n] != EXPECTED[i]` checker prints the flag directly. Names are guesses: the code keeps working, but read the rename table if something looks off. Use `--rename-all` to also rename short names like `a` or `x1`.
 
+## Find hidden pages (gobuster-style)
+
+For web challenges, flagscan brute-forces content like gobuster and scans everything it finds for flags: a flag in an HTML comment, a base64 value in a response header or cookie, or a file inside a downloadable `backup.zip`.
+
+In the web UI, open **Find hidden pages**, pick a mode, enter the target and press **Start**. Results stream in live, can be filtered and sorted, and export as text or CSV. From a terminal the flags mirror gobuster's:
+
+```sh
+flagscan bust http://10.10.10.5/ -x php,txt,bak --depth 1      # paths and files, one level of recursion
+flagscan bust "http://10.10.10.5/page.php?file=FUZZ"            # fuzz a parameter
+flagscan bust http://target.htb/ -m vhost                       # virtual hosts via the Host header
+flagscan bust target.htb -m dns                                 # subdomains via DNS
+flagscan bust https://10.10.10.5/ -k -w /usr/share/wordlists/dirb/big.txt -t 50 -H "Cookie: role=admin"
+```
+
+- **Wordlists:** a built-in list of common web paths (including `.git`, `.env`, backups and editor swap files) and one of subdomains, so it works without anything installed. dirb, dirbuster and SecLists lists found on the machine appear in the UI's picker, and you can upload or point to any file.
+- **Wildcards:** before starting it requests paths that can't exist. If the site answers those with 200 (a "soft 404") or redirects everything, responses of that status and size are hidden automatically. In vhost mode, hosts that answer like the default site are hidden. DNS mode detects wildcard records the same way.
+- **Filters and options:** status codes to show or hide (`-s`, `-b`, 404 hidden by default), sizes to hide, extensions, trailing slash, recursion depth, redirects, method, headers, cookies, basic auth, user agent, timeout, per-thread delay, and ignoring TLS errors for self-signed certificates.
+
+Only point it at targets you are allowed to test.
+
 ## Auto-update
 
 The app checks the latest GitHub release of `MadginCode/Flagscan` at startup and again every few hours while it runs; the web UI also rechecks when the page has been open a while, and has a **Check for updates** button. If a newer version exists, **Update and restart** downloads the build for your platform, verifies its SHA-256, replaces the binary and restarts in place. `flagscan update` does the same from a terminal; `--no-update-check` turns the automatic check off.

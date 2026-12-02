@@ -94,6 +94,72 @@ enum Cmd {
         #[arg(long)]
         scan: bool,
     },
+    /// Brute-force web paths, URL parameters, virtual hosts or subdomains (like gobuster), scanning every hit for flags
+    Bust {
+        /// Base URL (dir, vhost), URL containing FUZZ (fuzz), or domain (dns)
+        target: String,
+        /// dir, fuzz, vhost or dns (default: fuzz if the URL contains FUZZ, else dir)
+        #[arg(short, long)]
+        mode: Option<String>,
+        /// Wordlist file, or builtin:common / builtin:subdomains
+        #[arg(short, long)]
+        wordlist: Option<String>,
+        /// Extensions to append in dir mode, e.g. php,txt,bak
+        #[arg(short = 'x', long, value_delimiter = ',')]
+        extensions: Vec<String>,
+        #[arg(short, long, default_value_t = 20)]
+        threads: usize,
+        /// Only show these status codes, e.g. 200-299,301,302,403
+        #[arg(short = 's', long, default_value = "")]
+        status_codes: String,
+        /// Hide these status codes
+        #[arg(short = 'b', long, default_value = "404")]
+        blacklist: String,
+        /// Hide responses of these sizes
+        #[arg(long, value_delimiter = ',')]
+        exclude_length: Vec<u64>,
+        /// Follow redirects
+        #[arg(short = 'r', long)]
+        follow: bool,
+        /// Also try each word with a trailing slash
+        #[arg(short = 'f', long)]
+        add_slash: bool,
+        /// Recurse into found directories this many levels
+        #[arg(long, default_value_t = 0)]
+        depth: u32,
+        /// Extra header, "Name: value" (repeatable)
+        #[arg(short = 'H', long)]
+        header: Vec<String>,
+        #[arg(short = 'c', long, default_value = "")]
+        cookies: String,
+        /// Basic auth, user:password
+        #[arg(short = 'U', long, default_value = "")]
+        auth: String,
+        #[arg(short = 'a', long, default_value = "")]
+        user_agent: String,
+        #[arg(long, default_value = "GET")]
+        method: String,
+        /// Skip TLS certificate checks
+        #[arg(short = 'k', long)]
+        insecure: bool,
+        #[arg(long, default_value_t = 10)]
+        timeout: u64,
+        /// Pause per thread between requests, in milliseconds
+        #[arg(long, default_value_t = 0)]
+        delay: u64,
+        /// vhost mode: use words as-is instead of word.<domain>
+        #[arg(long)]
+        no_append_domain: bool,
+        /// Don't scan responses for flags
+        #[arg(long)]
+        no_scan: bool,
+        /// Flag format(s) to look for in responses (default: your saved settings)
+        #[arg(long = "format")]
+        formats: Vec<String>,
+        /// Print results as JSON when done
+        #[arg(long)]
+        json: bool,
+    },
     /// Turn obfuscated Python or C (scrambled names, exec layers, macros, inverted ifs) into readable code
     Deobf {
         /// The obfuscated source file ("-" reads stdin)
@@ -259,6 +325,137 @@ fn run() -> anyhow::Result<()> {
                 for f in &res.findings {
                     println!("{}  [{}]", f.flag, f.chains[0].join(" -> "));
                 }
+            }
+            Ok(())
+        }
+        Cmd::Bust {
+            target,
+            mode,
+            wordlist,
+            extensions,
+            threads,
+            status_codes,
+            blacklist,
+            exclude_length,
+            follow,
+            add_slash,
+            depth,
+            header,
+            cookies,
+            auth,
+            user_agent,
+            method,
+            insecure,
+            timeout,
+            delay,
+            no_append_domain,
+            no_scan,
+            formats,
+            json,
+        } => {
+            use flagscan::bust;
+            let mode = match mode.as_deref() {
+                None => {
+                    if target.contains("FUZZ") {
+                        bust::Mode::Fuzz
+                    } else {
+                        bust::Mode::Dir
+                    }
+                }
+                Some("dir") => bust::Mode::Dir,
+                Some("fuzz") => bust::Mode::Fuzz,
+                Some("vhost") => bust::Mode::Vhost,
+                Some("dns") => bust::Mode::Dns,
+                Some(m) => anyhow::bail!("unknown mode {m:?} (dir, fuzz, vhost or dns)"),
+            };
+            let default_list = if matches!(mode, bust::Mode::Vhost | bust::Mode::Dns) { "builtin:subdomains" } else { "builtin:common" };
+            let opts = bust::Opts {
+                mode,
+                target,
+                wordlist: wordlist.unwrap_or_else(|| default_list.into()),
+                extensions,
+                threads,
+                status_include: status_codes,
+                status_exclude: blacklist,
+                exclude_lengths: exclude_length,
+                follow_redirects: follow,
+                add_slash,
+                recursion: depth,
+                method,
+                user_agent: if user_agent.is_empty() { bust::Opts::default().user_agent } else { user_agent },
+                headers: header,
+                cookies,
+                basic_auth: auth,
+                insecure,
+                timeout_secs: timeout,
+                delay_ms: delay,
+                append_domain: !no_append_domain,
+                scan_bodies: !no_scan,
+                ..Default::default()
+            };
+            let mut cfg = ScanConfig::load();
+            if !formats.is_empty() {
+                cfg.formats = formats;
+            }
+            let job = bust::start(opts, cfg);
+            let mut next = 0;
+            let mut notes_shown = 0;
+            let mut flags_shown = 0;
+            let tty = std::io::IsTerminal::is_terminal(&std::io::stderr());
+            loop {
+                let fin = job.finished.load(std::sync::atomic::Ordering::Relaxed);
+                let p = job.progress(next);
+                next = p.next;
+                if tty {
+                    eprint!("\r\x1b[2K");
+                }
+                for n in &p.notes[notes_shown..] {
+                    eprintln!("[+] {n}");
+                }
+                notes_shown = p.notes.len();
+                if !json {
+                    for h in &p.hits {
+                        if !h.addrs.is_empty() || mode == bust::Mode::Dns {
+                            println!("{:<40} {}", h.path, h.addrs.join(", "));
+                            continue;
+                        }
+                        let mut line = format!("{:<40} (Status: {}) [Size: {}]", h.path, h.status, h.size);
+                        if let Some(r) = &h.redirect {
+                            line += &format!(" [--> {r}]");
+                        }
+                        if let Some(t) = &h.title {
+                            line += &format!(" \"{t}\"");
+                        }
+                        println!("{line}");
+                    }
+                }
+                for (f, url) in &p.flags[flags_shown..] {
+                    eprintln!("[FLAG] {f}  ({url})");
+                }
+                flags_shown = p.flags.len();
+                if fin {
+                    if let Some(e) = p.fatal {
+                        anyhow::bail!(e);
+                    }
+                    if json {
+                        let all = job.progress(0);
+                        println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "hits": all.hits, "flags": all.flags, "notes": all.notes, "errors": all.errors }))?);
+                    }
+                    eprintln!(
+                        "[+] {} requests in {:.1}s ({:.0}/s), {} hits, {} errors{}",
+                        p.done,
+                        p.elapsed_ms as f64 / 1000.0,
+                        p.rate,
+                        p.next,
+                        p.errors,
+                        p.last_error.map(|e| format!(" (last: {e})")).unwrap_or_default()
+                    );
+                    break;
+                }
+                if tty {
+                    eprint!("Progress: {} / {} ({:.0}/s, {} errors)", p.done, p.total, p.rate, p.errors);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
             }
             Ok(())
         }
